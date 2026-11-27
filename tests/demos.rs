@@ -930,6 +930,64 @@ fn multi_workspace_example_cleans_package_images_and_all_registered_output_conte
     assert_artifact_absent(&report, "led-1", "dev");
 }
 
+#[test]
+fn multi_workspace_example_formats_only_the_selected_package_and_its_dependencies() {
+    let example = Example::new("multi-workspace");
+    let sources = [
+        (
+            "firmwares/led/src/bin/led-2.rs",
+            "fn main() -> ! {",
+            "fn main( ) -> !{",
+            true,
+        ),
+        (
+            "shared/patterns/src/lib.rs",
+            "pub struct PulsePattern {",
+            "pub  struct PulsePattern {",
+            true,
+        ),
+        (
+            "shared/layout/src/lib.rs",
+            "pub struct TextLine {",
+            "pub  struct TextLine {",
+            false,
+        ),
+    ]
+    .map(|(file, clean, dirty, in_scope)| {
+        let path = example.root.join(file);
+        let original = fs::read_to_string(&path).unwrap();
+        assert!(original.contains(clean), "{file} must contain {clean:?}");
+        let unformatted = original.replacen(clean, dirty, 1);
+        fs::write(&path, &unformatted).unwrap();
+        (path, original, unformatted, in_scope)
+    });
+
+    let output = failed(
+        example.command(&["verify", "led-1"]).output().unwrap(),
+        "Diff in",
+    );
+    assert_check_stages(&output, &["fmt"]);
+    for (path, _, unformatted, _) in &sources {
+        assert_eq!(
+            &fs::read_to_string(path).unwrap(),
+            unformatted,
+            "verify wrote to {}",
+            path.display()
+        );
+    }
+
+    example.run(&["fmt", "led-1"]);
+    for (path, original, unformatted, in_scope) in &sources {
+        let expected = if *in_scope { original } else { unformatted };
+        assert_eq!(
+            &fs::read_to_string(path).unwrap(),
+            expected,
+            "unexpected contents after fmt in {}",
+            path.display()
+        );
+    }
+}
+
 fn assert_shared_test_scope(package: &str, included: &[&str], excluded: &[&str]) {
     let example = Example::new("multi-workspace");
     let marker = format!("{package} test");

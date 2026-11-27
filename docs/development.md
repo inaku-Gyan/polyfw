@@ -192,10 +192,12 @@ dependency `simulator`. It checks `target_clippy` in detailed `info`, runs both 
 verifies that each dependency's host tests execute.
 
 Failure fixtures check that `verify` runs formatting, MCU Clippy, host Clippy and host tests in
-order, stops at the failing stage, and leaves sources unchanged during format checking. A failed
-build after `--select` must retain the newly saved firmware and profile. Cleanup tests start with
-real dev/release images, check package-wide deletion and preservation, then exercise full cleanup
-and rebuilding. See [Usage](usage.md#build-check-and-clean) for the cleanup contract.
+order and stops at the failing stage. The multi-workspace format test compares source bytes
+before and after `verify` and `fmt` across the LED package, a reachable dependency and an
+unrelated library. A failed build after `--select` must retain the newly saved firmware and
+profile. Cleanup tests start with real dev/release images, check package-wide deletion and
+preservation, then exercise full cleanup and rebuilding. See [Usage](usage.md#build-check-and-clean)
+for the cleanup contract.
 
 The Linux concurrent selection test observes the CLI waiting on the selection lock in
 `/proc/locks` before checking that both managed files retain their previous contents.

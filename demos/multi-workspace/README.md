@@ -89,3 +89,21 @@ the buzzer and LED programs, while the unrelated `layout` package is excluded. S
 are checked on the host through their owning root workspace. See
 [dependency selection](../../docs/configuration.md#select-local-dependencies-for-checks) for the
 configuration rules and [common commands](../README.md#common-commands) to run this example.
+
+## Format the LED scope
+
+Copy the demo and add extra whitespace inside the parentheses of `main` in
+`firmwares/led/src/bin/led-2.rs`. Add a space between `pub` and `struct` in both
+`shared/patterns/src/lib.rs` and `shared/layout/src/lib.rs`. Set `project` to the copy
+and run these commands from the repository root.
+
+```sh
+project=/path/to/multi-workspace-copy
+just run --project-root "$project" verify led-1
+just run --project-root "$project" fmt led-1
+```
+
+`verify` reports a formatting difference. `fmt led-1` fixes the edit in `led-2.rs`
+because both binaries belong to the `led` package. It also formats `patterns` in the root
+workspace. The edit to `layout` belongs to the screen's check scope.
+[Formatting and verification](../../docs/usage.md#build-check-and-clean)
