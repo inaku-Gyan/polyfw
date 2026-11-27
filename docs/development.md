@@ -29,7 +29,7 @@ features or updating dependencies.
 after the recipe name; their boundaries are preserved, including quoted paths with spaces.
 With no arguments, it prints CLI help.
 
-The repository root has no firmware registry of its own. The three small
+The repository root has no firmware registry of its own. The small
 [ARM demo projects](https://github.com/inaku-Gyan/polyfw/tree/main/demos) are consuming projects
 and integration-test inputs. Run one with the development binary.
 
@@ -136,7 +136,7 @@ fixtures check the generated editor settings.
 | --- | --- |
 | `just test-lib` | Library unit tests, the public Rust API integration test and doctests with default features disabled |
 | `just test-cli` | Binary unit tests and the `standalone`, `project_root` and `platforms` integration targets |
-| `just test-demos` | End-to-end tests against copies of the three demo projects |
+| `just test-demos` | End-to-end tests against copies of the demo projects |
 
 ## Measure test coverage
 
@@ -182,6 +182,9 @@ independent builds of a package's two binaries. Failing host tests introduced in
 that polyfw includes reachable shared dependencies and excludes unrelated packages, with separate
 cases for each shared library. The multi-workspace example also contains passing host tests for
 pulse timing and LED rate selection; its integration test checks that these tests actually run.
+
+The `demos/embassy` test checks that the firmware package has no `custom-build` target in Cargo
+metadata, then runs `verify` and validates the release ARM ELF reported by `info` after a build.
 
 The multi-firmware build and debug test builds both firmwares with the saved `release-debug`
 profile. It checks the shared intermediate directory and separate ELFs, then verifies the

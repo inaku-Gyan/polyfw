@@ -246,6 +246,41 @@ fn minimal_example_verifies_the_hardware_only_binary() {
 }
 
 #[test]
+fn embassy_example_links_firmware_without_a_package_build_script() {
+    let example = Example::new("embassy");
+    let firmware = "embassy-blinky";
+    let output = succeeded(
+        support::workspace_cargo(&example.root)
+            .args(["metadata", "--format-version", "1", "--no-deps", "--locked"])
+            .env("RUSTUP_AUTO_INSTALL", "0")
+            .output()
+            .unwrap(),
+    );
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let package = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| package["name"] == firmware)
+        .expect("missing Embassy firmware package");
+    for target in package["targets"].as_array().unwrap() {
+        assert_ne!(
+            target["kind"],
+            serde_json::json!(["custom-build"]),
+            "{firmware} must link without a package build script"
+        );
+    }
+
+    let output = example.run(&["verify", firmware]);
+    assert_check_stages(&output, &["fmt", "mcu clippy", "test"]);
+    example.run(&["build", firmware, "--release"]);
+
+    let report = example.json(&["info", "--json"]);
+    assert_eq!(report["firmwares"][firmware]["chip"], "STM32F401RETx");
+    assert_arm_artifact(&report, firmware, "release");
+}
+
+#[test]
 fn minimal_example_verify_stops_after_a_formatting_failure_without_rewriting_sources() {
     let example = Example::new("minimal");
     example.append_source("src/main.rs", "\npub fn format_sentinel( ){ }\n");
