@@ -14,6 +14,7 @@ Run from the repository root. Set `project` to one of the directories listed abo
 ```sh
 project=demos/minimal
 just run --project-root "$project" info
+just run --project-root "$project" test --all-firmwares
 just run --project-root "$project" verify --all-firmwares
 just run --project-root "$project" build --all-firmwares --release
 ```

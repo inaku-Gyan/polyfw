@@ -11,8 +11,11 @@ embassy-executor = { version = "0.10.0", features = ["executor-thread", "platfor
 embassy-stm32 = { version = "0.6.0", features = ["memory-x", "stm32f401re", "time-driver-any"] }
 embassy-time = "0.5.1"
 
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+critical-section = { version = "1.2.0", features = ["std"] }
+embassy-time = { version = "0.5.1", features = ["generic-queue-8", "mock-driver"] }
+
 [[bin]]
 name = "embassy-blinky"
 path = "src/main.rs"
-test = false
 bench = false

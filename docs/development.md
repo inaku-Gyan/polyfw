@@ -190,7 +190,8 @@ The minimal demo's `verify` test checks a passing unit test in the firmware bina
 binary's test target in the copy exercises the check flow for a hardware-only package.
 
 The `demos/embassy` test checks that the firmware package has no `custom-build` target in Cargo
-metadata, then runs `verify` and validates the release ARM ELF reported by `info` after a build.
+metadata, runs the async blink unit test through `verify`, and validates the release ARM ELF
+reported by `info` after a build.
 
 The multi-firmware build and debug test builds both firmwares with the saved `release-debug`
 profile. It checks the shared intermediate directory and separate ELFs, then verifies the

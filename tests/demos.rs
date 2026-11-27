@@ -288,7 +288,8 @@ fn embassy_example_links_firmware_without_a_package_build_script() {
     }
 
     let output = example.run(&["verify", firmware]);
-    assert_check_stages(&output, &["fmt", "mcu clippy", "test"]);
+    assert_host_test_passed(&output, "tests::toggles_the_led_once_at_the_deadline");
+    assert_check_stages(&output, &["fmt", "mcu clippy", "host clippy", "test"]);
     example.run(&["build", firmware, "--release"]);
 
     let report = example.json(&["info", "--json"]);

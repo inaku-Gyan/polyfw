@@ -15,10 +15,16 @@ passes `-Tlink.x` to the linker. `cortex-m-rt` supplies `link.x`, and the `memor
 Run from the repository root using the development CLI.
 
 ```sh
+just run --project-root demos/embassy test embassy-blinky
 just run --project-root demos/embassy verify embassy-blinky
 just run --project-root demos/embassy build embassy-blinky --release
 just run --project-root demos/embassy info --json
 ```
+
+The host unit test advances Embassy's mock clock to 499 ms and then to 500 ms. It checks that the
+same async blink function used by the firmware waits until the deadline and calls the LED toggle
+callback once.
+[Firmware source](src/main.rs)
 
 Connect the board's ST-LINK USB port and use probe-rs to flash the resulting image.
 [Flash and monitor](../../docs/usage.md#flash-and-monitor)
@@ -27,5 +33,5 @@ Connect the board's ST-LINK USB port and use probe-rs to flash the resulting ima
 just run --project-root demos/embassy flash embassy-blinky --release
 ```
 
-Run the build and ELF checks in isolation with `just test-demos embassy --nocapture`.
+Run the host test and ELF checks in isolation with `just test-demos embassy --nocapture`.
 [Demo project tests](../../docs/development.md#maintain-the-examples)
