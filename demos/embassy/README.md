@@ -10,6 +10,12 @@ passes `-Tlink.x` to the linker. `cortex-m-rt` supplies `link.x`, and the `memor
 [Cargo configuration](.cargo/config.toml) · [Cargo features](Cargo.toml) ·
 [Embassy STM32 feature documentation](https://docs.embassy.dev/embassy-stm32/0.6.0/stm32f401re/index.html#feature-flags)
 
+## Edit in VS Code
+
+Open `demos/embassy` as a folder in VS Code. The workspace settings omit `--all-targets` from
+rust-analyzer's save-time Cargo check so it checks the MCU firmware. Use `plfw test` below to
+compile and run the binary's unit test on the host. [Workspace settings](.vscode/settings.json)
+
 ## Verify and build
 
 Run from the repository root using the development CLI.
