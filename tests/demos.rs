@@ -831,15 +831,24 @@ fn multi_workspace_example_reports_external_members_and_shared_scopes() {
     let output = example.run(&["verify", "--all-firmwares"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     for name in [
-        "pulse_patterns_have_nonzero_on_and_off_durations",
-        "fast_pulses_have_a_shorter_cycle_than_slow_pulses",
-        "fast_blinks_have_shorter_on_and_off_intervals_than_slow_blinks",
+        "tests::pulse_patterns_have_nonzero_on_and_off_durations",
+        "tests::fast_pulses_have_a_shorter_cycle_than_slow_pulses",
+        "tests::fast_blinks_have_shorter_on_and_off_intervals_than_slow_blinks",
+        "published_patterns_have_the_expected_cycle_lengths",
     ] {
         assert!(
-            stdout.contains(&format!("test tests::{name} ... ok")),
+            stdout.contains(&format!("test {name} ... ok")),
             "host test {name} did not run successfully\nstdout:\n{stdout}"
         );
     }
+    assert!(
+        stdout.lines().any(|line| {
+            line.starts_with("test ")
+                && line.contains(" - FAST (line ")
+                && line.ends_with(" ... ok")
+        }),
+        "FAST doctest did not run successfully\nstdout:\n{stdout}"
+    );
     let cargo = succeeded(
         support::workspace_cargo(&example.root)
             .arg("-vV")
@@ -1038,6 +1047,29 @@ fn assert_shared_test_scope(package: &str, included: &[&str], excluded: &[&str])
 #[test]
 fn multi_workspace_example_tests_patterns_only_for_buzzer_and_led_firmwares() {
     assert_shared_test_scope("patterns", &["buzzer", "led-1", "led-2"], &["screen"]);
+}
+
+#[test]
+fn multi_workspace_example_reports_integration_test_failures_in_scope() {
+    let example = Example::new("multi-workspace");
+    let marker = "patterns integration test sentinel";
+    example.add_failing_test("shared/patterns/tests/pulse_patterns.rs", marker);
+
+    example.assert_test_fails("led-1", marker);
+    example.run(&["test", "screen"]);
+}
+
+#[test]
+fn multi_workspace_example_reports_doctest_failures_in_scope() {
+    let example = Example::new("multi-workspace");
+    let marker = "patterns doctest sentinel";
+    example.append_source(
+        "shared/patterns/src/lib.rs",
+        &format!("\n/// ```\n/// panic!({marker:?});\n/// ```\npub struct FailingDoctest;\n"),
+    );
+
+    example.assert_test_fails("led-1", marker);
+    example.run(&["test", "screen"]);
 }
 
 #[test]

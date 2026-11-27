@@ -180,8 +180,11 @@ workspace members and dependency scopes. The tests check reported artifact paths
 targets and chips, and linked 32-bit ARM ELF executables with Thumb entry points in flash, including
 independent builds of a package's two binaries. Failing host tests introduced in the copies check
 that polyfw includes reachable shared dependencies and excludes unrelated packages, with separate
-cases for each shared library. The multi-workspace example also contains passing host tests for
-pulse timing and LED rate selection; its integration test checks that these tests actually run.
+cases for each shared library.
+
+The multi-workspace `verify` test checks that unit tests, a Cargo integration test and a doctest
+run successfully. In separate copies, a failing integration test and a failing doctest in
+`patterns` each cause `test led-1` to fail, while `test screen` succeeds.
 
 The `demos/embassy` test checks that the firmware package has no `custom-build` target in Cargo
 metadata, then runs `verify` and validates the release ARM ELF reported by `info` after a build.

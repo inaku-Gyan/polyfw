@@ -73,10 +73,6 @@ The `led` library selects a shared pulse pattern for its `BlinkRate`. Its two bi
 different rates through that common interface. The buzzer uses a pulse pattern for an alert;
 the screen combines text layout with a refresh interval.
 
-Host tests in `patterns` check that both pulse patterns have nonzero on/off durations and that
-the fast pattern has a shorter cycle. The `led` library tests that selecting a fast blink shortens
-both intervals. These tests run through polyfw's host test and verification commands.
-
 `config.local-dependencies = ["shared/*"]` selects reachable shared packages for checks:
 
 | Firmware | Shared packages checked |
@@ -89,6 +85,23 @@ the buzzer and LED programs, while the unrelated `layout` package is excluded. S
 are checked on the host through their owning root workspace. See
 [dependency selection](../../docs/configuration.md#select-local-dependencies-for-checks) for the
 configuration rules and [common commands](../README.md#common-commands) to run this example.
+
+## Run host tests
+
+The `patterns` library demonstrates three kinds of Cargo tests.
+[Library source](shared/patterns/src/lib.rs)
+
+- Unit tests check that both patterns have nonzero intervals and that the fast cycle is shorter.
+- An integration test uses the public API to check that the full cycles take 200 ms and 1 s.
+  [Integration test](shared/patterns/tests/pulse_patterns.rs)
+- A doctest shows how to read the on and off durations of `FAST`.
+
+Run all three kinds from the repository root. This also runs the `led` library's unit test for
+fast and slow blink rates.
+
+```sh
+just run --project-root demos/multi-workspace test led-1
+```
 
 ## Format the LED scope
 

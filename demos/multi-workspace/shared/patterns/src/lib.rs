@@ -9,6 +9,14 @@ pub struct PulsePattern {
     pub off: Millis,
 }
 
+/// A pulse pattern with 100 milliseconds in each phase.
+///
+/// ```
+/// use patterns::FAST;
+///
+/// assert_eq!(FAST.on.0, 100);
+/// assert_eq!(FAST.off.0, 100);
+/// ```
 pub const FAST: PulsePattern = PulsePattern {
     on: Millis(100),
     off: Millis(100),
