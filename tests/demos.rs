@@ -398,13 +398,21 @@ fn multi_firmware_info_matches_the_json_v2_contract() {
 
     assert_eq!(report(&["info", "--json"]), overview);
     assert_eq!(report(&["info", "--json=2"]), overview);
-    let common = json!([{
+    let common = json!({
         "package": "common",
         "manifest_path": "$PROJECT/common/Cargo.toml",
         "target_clippy": true,
+    });
+    let led_dependencies = json!([common, {
+        "package": "simulator",
+        "manifest_path": "$PROJECT/simulator/Cargo.toml",
+        "target_clippy": false,
     }]);
-    for id in ["led-demo", "buzzer-demo"] {
-        let expected = detail(&overview, id, common.clone());
+    for (id, dependencies) in [
+        ("led-demo", led_dependencies),
+        ("buzzer-demo", json!([common])),
+    ] {
+        let expected = detail(&overview, id, dependencies);
         assert_eq!(report(&["info", "--firmware", id, "--json", "2"]), expected);
         assert_eq!(report(&["info", "--firmware", id, "--json"]), expected);
     }
@@ -559,67 +567,19 @@ fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashin
 #[test]
 fn multi_firmware_example_respects_target_conditions_for_checks() {
     let example = Example::new("multi-firmware");
-    let manifest = example.root.join("firmwares/led-demo/Cargo.toml");
-    let source = fs::read_to_string(&manifest).unwrap().replace("\r\n", "\n");
-    let mcu_manifest = source.replace(
-        "[dependencies]\ncommon = { path = \"../../common\" }\n",
-        "[target.thumbv7em-none-eabihf.dependencies]\ncommon = { path = \"../../common\" }\n",
-    );
-    assert_ne!(source, mcu_manifest, "the demo's common dependency changed");
-    fs::write(&manifest, mcu_manifest).unwrap();
-    example.append_source(
-        "firmwares/led-demo/Cargo.toml",
-        "\n[target.'cfg(not(target_os = \"none\"))'.dependencies]\n\
-         simulator = { path = \"../../simulator\" }\n",
-    );
-    fs::create_dir_all(example.root.join("simulator/src")).unwrap();
-    fs::write(
-        example.root.join("simulator/Cargo.toml"),
-        "[package]\nname = \"simulator\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
-    )
-    .unwrap();
-    fs::write(
-        example.root.join("simulator/src/lib.rs"),
-        "pub fn value() -> u8 {\n    std::io::Cursor::new([42]).into_inner()[0]\n}\n\n\
-         #[test]\nfn simulator_reads_its_default_value() {\n    assert_eq!(value(), 42);\n}\n",
-    )
-    .unwrap();
-    let source_path = example.root.join("firmwares/led-demo/src/lib.rs");
-    let source = fs::read_to_string(&source_path)
-        .unwrap()
-        .replace("\r\n", "\n");
-    fs::write(
-        &source_path,
-        source.replace(
-            "pub fn value() -> u8 {\n    common::value()\n}",
-            "#[cfg(target_os = \"none\")]\npub use common::value;\n\n\
-             #[cfg(not(target_os = \"none\"))]\npub use simulator::value;",
-        ),
-    )
-    .unwrap();
-    example.append_source(
-        "common/src/lib.rs",
-        "\n#[test]\nfn mcu_dependency_runs_its_own_host_test() {\n    assert_eq!(value(), 42);\n}\n",
-    );
-    succeeded(
-        support::workspace_cargo(&example.root)
-            .args(["update", "--workspace"])
-            .output()
-            .unwrap(),
-    );
-
-    let report = example.json(&["info", "--firmware", "led-demo", "--json"]);
+    let mut report = example.json(&["info", "--firmware", "led-demo", "--json=2"]);
+    normalize_project_paths(&mut report, &example.root);
     assert_eq!(
         report["firmwares"]["led-demo"]["local_dependencies"],
         serde_json::json!([
             {
                 "package": "common",
-                "manifest_path": example.root.join("common/Cargo.toml"),
+                "manifest_path": "$PROJECT/common/Cargo.toml",
                 "target_clippy": true,
             },
             {
                 "package": "simulator",
-                "manifest_path": example.root.join("simulator/Cargo.toml"),
+                "manifest_path": "$PROJECT/simulator/Cargo.toml",
                 "target_clippy": false,
             },
         ])
@@ -630,8 +590,8 @@ fn multi_firmware_example_respects_target_conditions_for_checks() {
     let output = example.run(&["test", "led-demo"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     for name in [
-        "simulator_reads_its_default_value",
-        "mcu_dependency_runs_its_own_host_test",
+        "tests::supplies_the_board_example_value",
+        "tests::reads_the_first_byte_from_a_simulated_input",
     ] {
         assert!(
             stdout.contains(&format!("test {name} ... ok")),

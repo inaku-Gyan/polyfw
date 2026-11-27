@@ -187,9 +187,9 @@ The multi-firmware build and debug test builds both firmwares with the saved `re
 profile. It checks the shared intermediate directory and separate ELFs, then verifies the
 selected ELF and chip in both VS Code entries and, on Unix, in the arguments to a fake probe-rs.
 
-The multi-firmware target-condition test adds a host simulator and an MCU-conditional dependency
-in a temporary copy. It checks `target_clippy` in detailed `info`, runs both Clippy stages and
-verifies that both dependencies' own host tests execute.
+The multi-firmware target-condition test uses the example's MCU dependency `common` and host
+dependency `simulator`. It checks `target_clippy` in detailed `info`, runs both Clippy stages and
+verifies that each dependency's host tests execute.
 
 Failure fixtures check that `verify` runs formatting, MCU Clippy, host Clippy and host tests in
 order, stops at the failing stage, and leaves sources unchanged during format checking. A failed

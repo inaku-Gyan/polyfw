@@ -1,6 +1,6 @@
 # Multiple firmware example
 
-One Cargo workspace with two firmware packages sharing the `common` library.
+One Cargo workspace with two firmware packages sharing the `common` library for MCU builds.
 
 ## Layout
 
@@ -11,6 +11,7 @@ multi-firmware/
 ├── .cargo/config.toml
 ├── memory.x
 ├── common/
+├── simulator/
 └── firmwares/
     ├── led-demo/
     └── buzzer-demo/
@@ -45,3 +46,21 @@ Open `demos/multi-firmware` as the VS Code folder. Select `Launch led-demo (rele
 `Attach led-demo (release-debug)` from the debugger menu. With probe-rs installed and the DM-MC02
 connected, `just run --project-root "$project" flash` uses the same selected ELF.
 [VS Code debugging](../../docs/usage.md#debug-with-vs-code) · [Flash and monitor](../../docs/usage.md#flash-and-monitor)
+
+## Check target-specific dependencies
+
+The LED firmware uses `common` on `thumbv7em-none-eabihf`. Its host build uses `simulator`, which
+reads a sample byte through `std::io::Read`. The buzzer firmware uses `common` in both contexts.
+
+Run these commands from the repository root.
+
+```sh
+project=demos/multi-firmware
+just run --project-root "$project" info --firmware led-demo --json=2
+just run --project-root "$project" lint led-demo
+just run --project-root "$project" test led-demo
+```
+
+In the LED details, `common` has `target_clippy: true` and `simulator` has `target_clippy: false`.
+`lint` checks `common` for the MCU and both libraries on the host. `test` runs the host tests of
+both dependencies. [Check scopes](../../docs/configuration.md#select-local-dependencies-for-checks)

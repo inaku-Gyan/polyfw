@@ -4,11 +4,14 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[dependencies]
+[target.thumbv7em-none-eabihf.dependencies]
 common = { path = "../../common" }
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m-rt = "0.7.7"
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+simulator = { path = "../../simulator" }
 
 [[bin]]
 name = "led-demo"

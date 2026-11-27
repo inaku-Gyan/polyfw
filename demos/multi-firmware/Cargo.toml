@@ -1,5 +1,6 @@
 [workspace]
-members = ["firmwares/led-demo", "firmwares/buzzer-demo", "common"]
+members = ["firmwares/led-demo", "firmwares/buzzer-demo", "common", "simulator"]
+default-members = ["firmwares/led-demo", "firmwares/buzzer-demo", "common"]
 resolver = "3"
 
 [profile.release-debug]
