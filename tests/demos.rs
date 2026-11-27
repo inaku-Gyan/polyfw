@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[cfg(unix)]
+#[path = "support/fake_probe.rs"]
+mod fake_probe;
 mod support;
 
 struct Example {
@@ -340,11 +343,6 @@ fn multi_firmware_info_matches_the_json_v2_contract() {
 
     let example = Example::new("multi-firmware");
     let config_path = example.root.join("polyfw.toml");
-    let config = fs::read_to_string(&config_path).unwrap().replace(
-        "[platforms.dm-mc02]",
-        "[platforms.dm-mc02]\ntarget-dir = \"images\"\nbuild-dir = \"intermediates\"",
-    );
-    fs::write(&config_path, &config).unwrap();
     let report = |args: &[&str]| {
         let mut value = example.json(args);
         normalize_project_paths(&mut value, &example.root);
@@ -353,7 +351,7 @@ fn multi_firmware_info_matches_the_json_v2_contract() {
 
     let artifact = |id: &str, directory: &str, exists: bool| {
         json!({
-            "path": format!("$PROJECT/images/thumbv7em-none-eabihf/{directory}/{id}"),
+            "path": format!("$PROJECT/target/firmware/{id}/thumbv7em-none-eabihf/{directory}/{id}"),
             "exists": exists,
         })
     };
@@ -364,8 +362,8 @@ fn multi_firmware_info_matches_the_json_v2_contract() {
             "bin": id,
             "workspace": "$PROJECT",
             "working_dir": "$PROJECT",
-            "target_dir": "$PROJECT/images",
-            "build_dir": "$PROJECT/intermediates",
+            "target_dir": format!("$PROJECT/target/firmware/{id}"),
+            "build_dir": "$PROJECT/target/build/dm-mc02",
             "manifest_path": format!("$PROJECT/firmwares/{id}/Cargo.toml"),
             "target": "thumbv7em-none-eabihf",
             "chip": "STM32H723VGTx",
@@ -411,7 +409,8 @@ fn multi_firmware_info_matches_the_json_v2_contract() {
         assert_eq!(report(&["info", "--firmware", id, "--json"]), expected);
     }
 
-    let config = config
+    let config = fs::read_to_string(&config_path)
+        .unwrap()
         .replace(
             "[platforms.dm-mc02]",
             "[platforms.dm-mc02]\ndescription = \"\"",
@@ -432,22 +431,20 @@ fn multi_firmware_info_matches_the_json_v2_contract() {
         "[config]\nlocal-dependencies = []\n\n[config.vscode]",
     );
     fs::write(&config_path, config).unwrap();
-    example.append_source(
-        "Cargo.toml",
-        "\n[profile.bench-debug]\ninherits = \"release\"\n",
-    );
-    example.run(&["select", "buzzer-demo", "--profile", "bench-debug"]);
+    let profile = "release-debug";
+    example.run(&["select", "buzzer-demo", "--profile", profile]);
     let image = example
         .root
-        .join("images/thumbv7em-none-eabihf/bench-debug/buzzer-demo");
+        .join("target/firmware/buzzer-demo/thumbv7em-none-eabihf")
+        .join(profile)
+        .join("buzzer-demo");
     fs::create_dir_all(image.parent().unwrap()).unwrap();
     fs::write(image, "placeholder image").unwrap();
 
-    overview["saved_selection"] = json!({ "firmware": "buzzer-demo", "profile": "bench-debug" });
-    overview["firmwares"]["led-demo"]["artifacts"]["bench-debug"] =
-        artifact("led-demo", "bench-debug", false);
-    overview["firmwares"]["buzzer-demo"]["artifacts"]["bench-debug"] =
-        artifact("buzzer-demo", "bench-debug", true);
+    overview["saved_selection"] = json!({ "firmware": "buzzer-demo", "profile": profile });
+    overview["firmwares"]["led-demo"]["artifacts"][profile] = artifact("led-demo", profile, false);
+    overview["firmwares"]["buzzer-demo"]["artifacts"][profile] =
+        artifact("buzzer-demo", profile, true);
     assert_eq!(report(&["info", "--json"]), overview);
     assert_eq!(
         report(&["info", "--firmware", "led-demo", "--json=2"]),
@@ -480,6 +477,83 @@ fn multi_firmware_example_switches_and_checks_only_the_selected_scope() {
     );
     example.run(&["test", "led-demo"]);
     example.assert_test_fails("--all-firmwares", "unselected firmware test");
+}
+
+#[test]
+fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashing() {
+    let example = Example::new("multi-firmware");
+    let profile = "release-debug";
+    let chip = "STM32H723VGTx";
+    example.run(&["select", "led-demo", "--profile", profile]);
+    example.run(&["build"]);
+    example.run(&["build", "buzzer-demo"]);
+
+    let report = example.json(&["info", "--json=2"]);
+    assert_eq!(
+        report["saved_selection"],
+        serde_json::json!({ "firmware": "led-demo", "profile": profile })
+    );
+    let output_root = example.root.join("target/firmware");
+    for id in ["led-demo", "buzzer-demo"] {
+        assert_arm_artifact(&report, id, profile);
+        let target_dir = Path::new(report["firmwares"][id]["target_dir"].as_str().unwrap());
+        assert_eq!(
+            target_dir.canonicalize().unwrap(),
+            output_root.join(id).canonicalize().unwrap(),
+        );
+    }
+    let cache = example.root.join("target/build/dm-mc02");
+    assert!(
+        fs::read_dir(&cache).unwrap().next().is_some(),
+        "Cargo left {} empty",
+        cache.display(),
+    );
+
+    let image = artifact(&report, "led-demo", profile)["path"]
+        .as_str()
+        .unwrap();
+    let launch: serde_json::Value =
+        serde_json::from_slice(&fs::read(example.root.join(".vscode/launch.json")).unwrap())
+            .unwrap();
+    let configurations = launch["configurations"].as_array().unwrap();
+    assert_eq!(configurations.len(), 2);
+    let editor_path = if cfg!(windows) {
+        image.replace('\\', "/")
+    } else {
+        image.to_owned()
+    };
+    for request in ["launch", "attach"] {
+        let configuration = configurations
+            .iter()
+            .find(|entry| entry["request"] == request)
+            .unwrap();
+        assert_eq!(configuration["chip"], chip);
+        assert_eq!(
+            configuration["coreConfigs"][0]["programBinary"],
+            editor_path
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        let (path, log) = fake_probe::install(&example.root);
+        succeeded(
+            example
+                .command(&["flash"])
+                .env("PATH", path)
+                .env("POLYFW_TEST_PROBE_LOG", &log)
+                .env("POLYFW_TEST_PROBE_STATUS", "0")
+                .output()
+                .unwrap(),
+        );
+        let invocation = fs::read_to_string(log).unwrap();
+        let mut fields = invocation.split_terminator('\0');
+        assert_eq!(Path::new(fields.next().unwrap()), example.root);
+        assert_eq!(
+            fields.collect::<Vec<_>>(),
+            ["download", "--chip", chip, image, "--verify", "--reset"],
+        );
+    }
 }
 
 #[test]
@@ -576,9 +650,6 @@ fn multi_firmware_example_waits_for_concurrent_selection_writes() {
     use std::time::{Duration, Instant};
 
     let example = Example::new("multi-firmware");
-    let config = example.root.join("polyfw.toml");
-    let source = fs::read_to_string(&config).unwrap();
-    fs::write(&config, source.replace("enabled = false", "enabled = true")).unwrap();
     example.run(&["select", "led-demo", "--dev"]);
 
     let selection = example.root.join(".polyfw-state/selected");
@@ -665,6 +736,9 @@ fn multi_firmware_example_waits_for_concurrent_selection_writes() {
 #[test]
 fn multi_firmware_example_retains_a_new_selection_when_its_build_fails() {
     let example = Example::new("multi-firmware");
+    let config = example.root.join("polyfw.toml");
+    let source = fs::read_to_string(&config).unwrap();
+    fs::write(&config, source.replace("enabled = true", "enabled = false")).unwrap();
     example.run(&["select", "led-demo", "--dev"]);
     example.append_source(
         "firmwares/buzzer-demo/src/main.rs",

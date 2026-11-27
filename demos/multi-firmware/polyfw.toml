@@ -4,16 +4,19 @@ config-version = "0.3.0"
 min-polyfw-version = "0.3.0"
 
 [config.vscode]
-enabled = false
+enabled = true
 
 [platforms.dm-mc02]
 target = "thumbv7em-none-eabihf"
 chip = "STM32H723VGTx"
+build-dir = "target/build/dm-mc02"
 
 [firmwares.led-demo]
 platform = "dm-mc02"
 package = "led-demo"
+target-dir = "target/firmware/led-demo"
 
 [firmwares.buzzer-demo]
 platform = "dm-mc02"
 package = "buzzer-demo"
+target-dir = "target/firmware/buzzer-demo"

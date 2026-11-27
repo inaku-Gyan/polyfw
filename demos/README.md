@@ -3,7 +3,7 @@
 | Project | Characteristics |
 | --- | --- |
 | [minimal](minimal/README.md) | NUCLEO-F401RE LED blink in a single firmware binary. |
-| [multi-firmware](multi-firmware/README.md) | Two firmware packages sharing a library and platform in one workspace. |
+| [multi-firmware](multi-firmware/README.md) | Two firmwares with a shared build directory, separate ELFs and a debugger profile in one workspace. |
 | [multi-workspace](multi-workspace/README.md) | Buzzer, screen and two LED firmwares across three workspaces, with shared libraries and a two-bin LED package. |
 
 ## Common commands

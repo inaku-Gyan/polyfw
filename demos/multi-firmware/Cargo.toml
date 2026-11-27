@@ -1,3 +1,7 @@
 [workspace]
 members = ["firmwares/led-demo", "firmwares/buzzer-demo", "common"]
 resolver = "3"
+
+[profile.release-debug]
+inherits = "release"
+debug = true

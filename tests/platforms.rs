@@ -5,6 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[cfg(unix)]
+#[path = "support/fake_probe.rs"]
+mod fake_probe;
 mod support;
 
 struct Project {
@@ -206,28 +209,6 @@ impl Project {
         command
     }
 
-    #[cfg(unix)]
-    fn install_fake_probe(&self) -> (std::ffi::OsString, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-
-        let tools = self.root.join("tools");
-        fs::create_dir(&tools).unwrap();
-        let probe = tools.join("probe-rs");
-        fs::write(
-            &probe,
-            r#"#!/bin/sh
-printf '%s\0' "$(pwd -P)" "$@" > "$POLYFW_TEST_PROBE_LOG"
-exit "${POLYFW_TEST_PROBE_STATUS:-0}"
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(probe, fs::Permissions::from_mode(0o755)).unwrap();
-        let path = std::env::var_os("PATH").unwrap();
-        let path = std::env::join_paths(std::iter::once(tools).chain(std::env::split_paths(&path)))
-            .unwrap();
-        (path, self.root.join("probe-args"))
-    }
-
     fn info(&self) -> serde_json::Value {
         serde_json::from_slice(&succeed(self.command(&["info", "--json"]).output().unwrap()).stdout)
             .unwrap()
@@ -296,7 +277,7 @@ fn hardware_commands_use_the_selected_image_and_report_probe_failures() {
         fs::write(image, "placeholder image").unwrap();
     }
 
-    let (path, log) = fixture.install_fake_probe();
+    let (path, log) = fake_probe::install(&fixture.root);
     let command = |args: &[&str]| {
         let mut command = fixture.command(args);
         command
@@ -425,7 +406,7 @@ fn probe_actions_reject_shared_images_from_different_workspaces() {
     assert_eq!(led["exists"], true);
     assert_eq!(buzzer["exists"], true);
 
-    let (path, log) = fixture.install_fake_probe();
+    let (path, log) = fake_probe::install(&fixture.root);
     for action in ["flash", "run", "attach"] {
         let output = fixture
             .command(&[action, "led-demo", "--release"])
