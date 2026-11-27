@@ -130,6 +130,14 @@ fn failed_test(output: Output, marker: &str) -> Output {
     output
 }
 
+fn assert_host_test_passed(output: &Output, name: &str) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(&format!("test {name} ... ok")),
+        "host test {name} did not run successfully\nstdout:\n{stdout}"
+    );
+}
+
 fn assert_check_stages(output: &Output, expected: &[&str]) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stages = stderr
@@ -239,8 +247,16 @@ fn minimal_example_discovers_selects_and_builds_the_reported_artifact() {
 }
 
 #[test]
-fn minimal_example_verifies_the_hardware_only_binary() {
+fn minimal_example_verifies_enabled_binary_tests() {
     let example = Example::new("minimal");
+    let output = example.run(&["verify", "--all-firmwares"]);
+    assert_host_test_passed(
+        &output,
+        "tests::blink_cycle_holds_each_led_level_for_half_a_second",
+    );
+    assert_check_stages(&output, &["fmt", "mcu clippy", "host clippy", "test"]);
+
+    example.append_source("Cargo.toml", "\ntest = false\n");
     let output = example.run(&["verify", "--all-firmwares"]);
     assert_check_stages(&output, &["fmt", "mcu clippy", "test"]);
 }

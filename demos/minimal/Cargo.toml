@@ -12,5 +12,4 @@ stm32-metapac = { version = "21.0.0", features = ["rt", "stm32f401re"] }
 [[bin]]
 name = "blinky"
 path = "src/main.rs"
-test = false
 bench = false

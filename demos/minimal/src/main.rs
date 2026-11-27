@@ -1,16 +1,23 @@
-#![no_std]
-#![no_main]
+#![cfg_attr(target_os = "none", no_std, no_main)]
 
+#[cfg(target_os = "none")]
 use cortex_m::{Peripherals, delay::Delay};
-use cortex_m_rt::entry;
+#[cfg(target_os = "none")]
 use stm32_metapac::{GPIOA, RCC, gpio::vals::Moder};
 
-const LD2_PIN: usize = 5;
-const HSI_HZ: u32 = 16_000_000;
-const HALF_PERIOD_MS: u32 = 500;
+#[cfg(any(target_os = "none", test))]
+fn blink_cycle(mut phase: impl FnMut(bool, u32)) {
+    const HALF_PERIOD_MS: u32 = 500;
+    phase(true, HALF_PERIOD_MS);
+    phase(false, HALF_PERIOD_MS);
+}
 
-#[entry]
+#[cfg(target_os = "none")]
+#[cortex_m_rt::entry]
 fn main() -> ! {
+    const LD2_PIN: usize = 5;
+    const HSI_HZ: u32 = 16_000_000;
+
     // SysTick uses the internal oscillator selected at reset.
     let mut delay = Delay::new(Peripherals::take().unwrap().SYST, HSI_HZ);
 
@@ -22,16 +29,33 @@ fn main() -> ! {
         .modify(|r| r.set_moder(LD2_PIN, Moder::OUTPUT));
 
     loop {
-        GPIOA.bsrr().write(|r| r.set_bs(LD2_PIN, true));
-        delay.delay_ms(HALF_PERIOD_MS);
-        GPIOA.bsrr().write(|r| r.set_br(LD2_PIN, true));
-        delay.delay_ms(HALF_PERIOD_MS);
+        blink_cycle(|on, duration_ms| {
+            GPIOA.bsrr().write(|r| {
+                r.set_bs(LD2_PIN, on);
+                r.set_br(LD2_PIN, !on);
+            });
+            delay.delay_ms(duration_ms);
+        });
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     loop {
         cortex_m::asm::wfi();
+    }
+}
+
+#[cfg(all(test, not(target_os = "none")))]
+mod tests {
+    use super::blink_cycle;
+
+    #[test]
+    fn blink_cycle_holds_each_led_level_for_half_a_second() {
+        let mut phases = Vec::new();
+        blink_cycle(|on, duration_ms| phases.push((on, duration_ms)));
+
+        assert_eq!(phases, [(true, 500), (false, 500)]);
     }
 }

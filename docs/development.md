@@ -186,6 +186,9 @@ The multi-workspace `verify` test checks that unit tests, a Cargo integration te
 run successfully. In separate copies, a failing integration test and a failing doctest in
 `patterns` each cause `test led-1` to fail, while `test screen` succeeds.
 
+The minimal demo's `verify` test checks a passing unit test in the firmware binary. Disabling the
+binary's test target in the copy exercises the check flow for a hardware-only package.
+
 The `demos/embassy` test checks that the firmware package has no `custom-build` target in Cargo
 metadata, then runs `verify` and validates the release ARM ELF reported by `info` after a build.
 
