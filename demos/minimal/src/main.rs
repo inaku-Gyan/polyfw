@@ -5,7 +5,6 @@ use cortex_m::{Peripherals, delay::Delay};
 #[cfg(target_os = "none")]
 use stm32_metapac::{GPIOA, RCC, gpio::vals::Moder};
 
-#[cfg(any(target_os = "none", test))]
 fn blink_cycle(mut phase: impl FnMut(bool, u32)) {
     const HALF_PERIOD_MS: u32 = 500;
     phase(true, HALF_PERIOD_MS);
@@ -47,7 +46,7 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     }
 }
 
-#[cfg(all(test, not(target_os = "none")))]
+#[cfg(test)]
 mod tests {
     use super::blink_cycle;
 

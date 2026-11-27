@@ -5,7 +5,6 @@ use embassy_executor::Spawner;
 #[cfg(target_os = "none")]
 use embassy_stm32::gpio::{Level, Output, Speed};
 
-#[cfg(any(target_os = "none", test))]
 async fn blink_once(toggle: impl FnOnce()) {
     embassy_time::Timer::after_millis(500).await;
     toggle();
@@ -30,7 +29,7 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     }
 }
 
-#[cfg(all(test, not(target_os = "none")))]
+#[cfg(test)]
 mod tests {
     use std::{
         cell::Cell,
