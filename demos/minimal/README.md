@@ -11,8 +11,8 @@ handler. The `nucleo-f401re` platform uses probe-rs chip `STM32F401RETx`, with 5
 
 ## Build and flash
 
-Use the development CLI from this checkout for binary-only firmware support. Run these commands
-from the repository root.
+This example requires polyfw 0.5.0 or newer. Run these commands from the repository root to
+use the development CLI.
 
 ```sh
 just run --project-root demos/minimal info

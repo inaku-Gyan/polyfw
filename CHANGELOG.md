@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.5.0]
+
+### Breaking changes
+
+- `build --all-firmwares` rejects batches where different builds or chips share an ELF path
+  before building any firmware. Give the affected firmwares distinct `target-dir` values.
+  [Batch builds](docs/usage.md#build-check-and-clean)
+- `run`, `flash`, `attach` and managed VS Code launch generation detect shared image paths
+  across profiles. Set distinct `target-dir` values or restore separate profile directories.
+  [Shared image check](docs/usage.md#flash-and-monitor)
+
+### Added
+
+- Support for binary-only firmware packages, including host unit tests in the binary target.
+  [Cargo project setup](docs/configuration.md#prepare-the-cargo-project)
+- NUCLEO-F401RE blinky and Embassy examples with host tests.
+- A Simplified Chinese README in the crate and prebuilt archives. [简体中文](README.zh-CN.md)
+
+### Fixed
+
+- Resolve Cargo workspaces according to the command's scope, so a single-firmware build or
+  check can run when an unrelated firmware's Cargo context is broken.
+  [Cargo resolution scope](docs/usage.md#cargo-workspace-resolution)
+- Honor Cargo target conditions when planning checks for local dependencies, and locate
+  external dependency workspaces from the Cargo context that resolved them.
+- Save selections when Cargo is unavailable if managed VS Code launch generation is disabled.
+- Accept firmware library targets that explicitly declare `rlib`.
+
 ## [0.4.0]
 
 ### Breaking changes
@@ -89,6 +117,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.5.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.1.0...v0.2.0

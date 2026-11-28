@@ -17,8 +17,11 @@ the consuming project. Each firmware package must:
 - Declare at least one binary. A package with multiple binaries needs an explicit `bin`
   in its firmware registration.
 
-The library target is optional. Put host-testable code in a library or in a binary that
-supports compilation for the host.
+Binary-only firmware packages require polyfw 0.5.0 or newer. If you register one, set both
+`config-version` and `min-polyfw-version` to at least `"0.5.0"`.
+[Configuration compatibility](#configuration-compatibility)
+
+Put host-testable code in a library or in a binary that supports compilation for the host.
 
 A workspace containing both firmware packages can have this layout:
 
@@ -196,9 +199,9 @@ files. Cargo output directories are configured independently. Customize the gene
 against the same platform:
 
 ```toml
-#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.4.0/assets/polyfw.schema.json
+#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.5.0/assets/polyfw.schema.json
 
-config-version = "0.4.0"
+config-version = "0.5.0"
 min-polyfw-version = "0.3.0"
 
 [config]
@@ -353,7 +356,7 @@ min-polyfw-version <= CLI.version
 
 A newer CLI can read an older configuration while that contract remains supported. An older CLI
 can also read a newer contract when the file's minimum CLI allows it and the remaining content
-passes validation. For example, a file with `config-version = "0.4.0"` and
+passes validation. For example, a file with `config-version = "0.5.0"` and
 `min-polyfw-version = "0.3.0"` works with CLI `0.3.0` when it uses only behavior that CLI
 understands. A version declaration does not make unknown fields or invalid values acceptable.
 

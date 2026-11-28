@@ -370,7 +370,7 @@ colors and Unicode marks. `--color always` and `--color never` override automati
 | --- | --- |
 | No `polyfw.toml` found | Run from the consuming project or pass `--project-root DIR` |
 | Configuration version missing or incompatible | Follow [configuration compatibility](configuration.md#configuration-compatibility); choose a compatible CLI or manually migrate the file |
-| A command fails on an unrelated platform | Fix each registered firmware's working directory and Cargo configuration; most project commands validate the whole registry |
+| A command fails on an unrelated platform | Check the affected firmware's working directory and Cargo configuration against the [command's Cargo scope](#cargo-workspace-resolution) |
 | Unexpected CPU or missing linker flags | Review [Cargo flag precedence](configuration.md#configure-the-firmware-target) for the firmware's working directory |
 | Package has no binary targets | Register a package that declares a firmware binary |
 | Multiple binary targets | Set the firmware's `bin` to a declared binary; `default-run` does not select it for `plfw` |
