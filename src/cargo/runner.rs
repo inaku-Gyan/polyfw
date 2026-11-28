@@ -147,13 +147,14 @@ pub(crate) fn resolve_target(
             .find_map(|line| line.strip_prefix("host: "))
             .map(str::to_owned);
     }
-    if target.trim().ends_with(".json") {
-        return resolve_custom_target(&working_dir.join(target.trim()));
-    }
     let target = if target == "host-tuple" {
         host.ok_or("Cargo did not report its host target")?
     } else {
-        target.to_owned()
+        let trimmed = target.trim();
+        if trimmed.ends_with(".json") {
+            return resolve_custom_target(&working_dir.join(trimmed));
+        }
+        trimmed.to_owned()
     };
     let suffix = if target.contains("-windows-") {
         ".exe"

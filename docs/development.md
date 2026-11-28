@@ -197,6 +197,8 @@ a build.
 The multi-firmware build and debug test builds both firmwares with the saved `release-debug`
 profile. It checks the shared intermediate directory and separate ELFs, then verifies the
 selected ELF and chip in both VS Code entries and, on Unix, in the arguments to a fake probe-rs.
+The multi-workspace demo tests also check that a batch rejects same-named images sharing a path
+before building any firmware, and allows IDs referring to the same build to share its image.
 
 The multi-firmware target-condition test uses the example's MCU dependency `common` and host
 dependency `simulator`. It checks `target_clippy` in detailed `info`, runs both Clippy stages and

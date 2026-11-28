@@ -957,12 +957,59 @@ fn multi_workspace_example_builds_selected_bins_and_all_firmwares() {
     assert_arm_artifact(&report, "led-2", "release");
     assert_arm_artifact(&report, "led-1", "release");
 
+    example.append_source(
+        "polyfw.toml",
+        "\n[firmwares.led-alias]\nplatform = \"board-a\"\npackage = \"led\"\nbin = \"led-1\"\n",
+    );
     example.run(&["build", "--all-firmwares", "--release"]);
     let report = example.json(&["info", "--json"]);
     assert_eq!(report["saved_selection"]["firmware"], "led-2");
     assert_eq!(report["saved_selection"]["profile"], "release");
-    for id in ["buzzer", "screen", "led-1", "led-2"] {
+    for id in ["buzzer", "screen", "led-1", "led-2", "led-alias"] {
         assert_arm_artifact(&report, id, "release");
+    }
+    assert_eq!(
+        artifact(&report, "led-alias", "release"),
+        artifact(&report, "led-1", "release"),
+    );
+}
+
+#[test]
+fn multi_workspace_example_rejects_a_shared_image_before_building_all_firmwares() {
+    let example = Example::new("multi-workspace");
+    let manifest = example.root.join("firmwares/screen/Cargo.toml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        source.replace("[[bin]]\nname = \"screen\"", "[[bin]]\nname = \"buzzer\""),
+    )
+    .unwrap();
+
+    let config = example.root.join("polyfw.toml");
+    let source = fs::read_to_string(&config).unwrap();
+    let source = source
+        .replace("target/firmware/board-b", "target/firmware/board-a")
+        .replacen(
+            "target = \"thumbv7em-none-eabihf\"",
+            "target = \" thumbv7em-none-eabihf \"",
+            1,
+        );
+    fs::write(config, source).unwrap();
+
+    let output = failed(
+        example
+            .command(&["build", "--all-firmwares", "--release"])
+            .output()
+            .unwrap(),
+        "ambiguous firmware image",
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in ["`buzzer`", "`screen`", "target-dir"] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+    let report = example.json(&["info", "--json"]);
+    for id in ["buzzer", "led-1", "led-2", "screen"] {
+        assert_artifact_absent(&report, id, "release");
     }
 }
 

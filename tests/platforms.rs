@@ -394,7 +394,7 @@ fn probe_actions_reject_shared_images_from_different_workspaces() {
     );
     succeed(
         fixture
-            .command(&["build", "--all-firmwares", "--release"])
+            .command(&["build", "buzzer-demo", "--release"])
             .output()
             .unwrap(),
     );
@@ -575,6 +575,11 @@ fn debug_setup_distinguishes_custom_targets_with_the_same_filename() {
 #[test]
 fn build_rejects_a_skipped_binary_even_when_an_old_executable_exists() {
     let fixture = Project::new("required-features");
+    fixture.config(
+        "",
+        "target-dir = \"images/led\"",
+        "target-dir = \"images/buzzer\"",
+    );
     let manifest = fixture.workspace.join("buzzer-demo/Cargo.toml");
     let source = fs::read_to_string(&manifest).unwrap();
     let gated = format!("{source}required-features = [\"device\"]\n[features]\ndevice = []\n");

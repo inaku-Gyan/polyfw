@@ -1,10 +1,14 @@
 use crate::cargo::{model::Selection, workflow as cargo_workflow};
 use crate::{Check, Profile, Result, RunReport, process};
 
-use super::{Artifact, BuildReport, CargoScope, Context, FirmwareTarget, Options, Project};
+use super::{
+    Artifact, BuildReport, CargoScope, Context, FirmwareTarget, Options, Project, artifact,
+};
 
 impl Project {
     /// Builds the requested firmware and reports the executables confirmed by Cargo.
+    ///
+    /// A batch rejects conflicting final image paths before running any Cargo builds.
     pub fn build(
         &self,
         target: FirmwareTarget<'_>,
@@ -13,6 +17,9 @@ impl Project {
     ) -> Result<BuildReport> {
         let (_, selections) =
             self.select_targets(target, profile, CargoScope::Firmware, &mut options)?;
+        if matches!(target, FirmwareTarget::All) {
+            artifact::validate_build_artifacts(&selections)?;
+        }
         let (execution, executables) =
             cargo_workflow::build(&selections, options.output, options.progress)?;
         let artifacts = selections

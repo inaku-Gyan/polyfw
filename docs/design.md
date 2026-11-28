@@ -73,8 +73,8 @@ graphs. Clearing selection only loads configuration and skips parsing old state.
 
 Cargo validation requires at least one binary, counting feature-gated binaries
 independently of default-run. An omitted bin is resolved for artifact lookup and build verification
-while remaining absent from build arguments. Same-named binaries follow Cargo's native output
-behavior.
+while remaining absent from build arguments. See [artifact identity](#artifact-identity) for
+final path validation.
 
 ## Configuration compatibility
 
@@ -168,6 +168,7 @@ Compatible intermediates can share build-dir while separate target-dir values pr
 final images. Cargo can replace a shared public filename in a later build. Cargo fingerprints
 decide reuse.
 
+Batch builds validate final paths at the build profile before launching any build stages.
 Hardware actions that consume an ELF and managed editor generation check for ambiguous final paths
 among registered firmwares at the effective profile. The comparison resolves the nearest existing
 path ancestor so directory aliases are recognized before the first build. A shared path is valid

@@ -337,6 +337,7 @@ pub(crate) enum Task {
     /// compiler flags from its configuration and environment.
     /// Inherit a saved profile for one firmware, or override it with a profile flag.
     /// --all-firmwares uses only the explicitly supplied profile.
+    /// A batch rejects conflicting final image paths before starting the builds.
     #[command(
         visible_alias = "b",
         verbatim_doc_comment,

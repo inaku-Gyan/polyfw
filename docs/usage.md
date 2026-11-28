@@ -216,6 +216,10 @@ for that invocation. Cargo can report a cached executable. If Cargo skips the bi
 required features are inactive, `plfw build` reports the firmware and its feature requirements,
 even if an executable from an earlier build still exists.
 
+`build --all-firmwares` checks the batch's final image paths at the build profile before starting
+any builds. Registrations may share a path when they describe the same build and chip. See
+[shared image paths](#flash-and-monitor) for the diagnostic and directory layout.
+
 Checks cover the firmware package and its configured, reachable local dependencies:
 
 - `fmt` runs `cargo fmt` and **rewrites source files**.
