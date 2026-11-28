@@ -189,9 +189,10 @@ run successfully. In separate copies, a failing integration test and a failing d
 The minimal demo's `verify` test checks a passing unit test in the firmware binary. Disabling the
 binary's test target in the copy exercises the check flow for a hardware-only package.
 
-The `demos/embassy` test checks that the firmware package has no `custom-build` target in Cargo
-metadata, runs the async blink unit test through `verify`, and validates the release ARM ELF
-reported by `info` after a build.
+The `demos/embassy` test checks Cargo metadata for an enabled library test target, the MCU
+binary's `test = false` setting, and the absence of a package build script. It runs the library's
+async blink unit test through `verify` and validates the release ARM ELF reported by `info` after
+a build.
 
 The multi-firmware build and debug test builds both firmwares with the saved `release-debug`
 profile. It checks the shared intermediate directory and separate ELFs, then verifies the

@@ -20,4 +20,5 @@ embassy-time = { version = "0.5.1", features = ["generic-queue-8", "mock-driver"
 [[bin]]
 name = "embassy-blinky"
 path = "src/main.rs"
+test = false
 bench = false

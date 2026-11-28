@@ -262,7 +262,7 @@ fn minimal_example_verifies_enabled_binary_tests() {
 }
 
 #[test]
-fn embassy_example_links_firmware_without_a_package_build_script() {
+fn embassy_example_tests_the_library_and_links_without_a_build_script() {
     let example = Example::new("embassy");
     let firmware = "embassy-blinky";
     let output = succeeded(
@@ -279,16 +279,30 @@ fn embassy_example_links_firmware_without_a_package_build_script() {
         .iter()
         .find(|package| package["name"] == firmware)
         .expect("missing Embassy firmware package");
-    for target in package["targets"].as_array().unwrap() {
+    let targets = package["targets"].as_array().unwrap();
+    for target in targets {
         assert_ne!(
             target["kind"],
             serde_json::json!(["custom-build"]),
             "{firmware} must link without a package build script"
         );
     }
+    let library = targets
+        .iter()
+        .find(|target| target["kind"] == serde_json::json!(["lib"]))
+        .expect("missing Embassy library target");
+    assert_eq!(library["test"], true);
+    let binary = targets
+        .iter()
+        .find(|target| target["kind"] == serde_json::json!(["bin"]) && target["name"] == firmware)
+        .expect("missing Embassy firmware binary target");
+    assert_eq!(binary["test"], false);
 
     let output = example.run(&["verify", firmware]);
-    assert_host_test_passed(&output, "tests::toggles_the_led_once_at_the_deadline");
+    assert_host_test_passed(
+        &output,
+        "blink::tests::toggles_the_led_once_at_the_deadline",
+    );
     assert_check_stages(&output, &["fmt", "mcu clippy", "host clippy", "test"]);
     example.run(&["build", firmware, "--release"]);
 
