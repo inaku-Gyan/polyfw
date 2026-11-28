@@ -58,7 +58,7 @@ fixtures need `thumbv7em-none-eabihf`.
 
    `--allow-dirty` permits reviewing uncommitted preparation changes. The dry run builds the
    extracted crate without uploading. The actual publication uses a clean committed tree.
-   Source, README, changelog, license, embedded schema, self-contained Rust tests and the `docs/`
+   Source, both READMEs, changelog, license, embedded schema, self-contained Rust tests and the `docs/`
    guides are included. The ARM examples and their `tests/demos.rs` integration test stay in the
    source checkout and are excluded together from the crate. `Cargo.toml` defines the excluded files,
    including `docs/adr/` and `docs/research/`.
@@ -107,10 +107,11 @@ Rust suite runs on Linux through reusable CI; the five-platform binary matrix do
 physical probe/debugger validation.
 
 Archives are named `polyfw-<target>.tar.gz` or `polyfw-<target>.zip`. Each contains a directory
-`polyfw-<target>/` holding `plfw` (`plfw.exe` on Windows), `README.md`, `CHANGELOG.md`, `LICENSE`
-and `docs/` with the same guides included in the crate, excluding `docs/adr/` and `docs/research/`.
+`polyfw-<target>/` holding `plfw` (`plfw.exe` on Windows), `README.md`, `README.zh-CN.md`,
+`CHANGELOG.md`, `LICENSE` and `docs/` with the same guides included in the crate, excluding
+`docs/adr/` and `docs/research/`.
 The tag selects the version. Binstall metadata in `Cargo.toml` specifies this URL and executable
-layout. README and the bundled guides use relative links for offline reading. The executable can
+layout. Both READMEs and the bundled guides use relative links for offline reading. The executable can
 generate its matching schema; the schema file is not bundled in the binary archive. Editors can
 also fetch that schema directly from its fixed `$id` URL at the release tag. Preserve existing tags
 so older versions keep their original schema link; no separate Schema version is maintained.

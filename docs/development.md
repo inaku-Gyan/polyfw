@@ -102,12 +102,14 @@ The schema describes configuration structure; Cargo-dependent constraints still 
 validation and prose explanation. Use a locally generated schema for an untagged development
 build, as described in [Configuration](configuration.md#register-the-firmware-targets).
 
-Use English throughout, with the `firmware-demos` project for user-facing examples: `led-demo`
-and `buzzer-demo` share the `demo-board` Platform. Put complete explanations in their owning guide
-and link from other pages when further reading is needed. Keep simple explanations in prose
-and omit unnecessary background references. Use relative links between bundled guides and
-README so they work offline with the matching release. Keep external links only when the task
-requires outside documentation.
+English is the source language for project documentation. The Simplified Chinese translation
+of `README.md` is available in [README.zh-CN.md](../README.zh-CN.md).
+
+Use the `firmware-demos` project for user-facing examples. Its `led-demo` and `buzzer-demo` share
+the `demo-board` Platform. Put complete explanations in their owning guide and link from other
+pages when further reading is needed. Keep simple explanations in prose and omit unnecessary
+background references. Use relative links between bundled guides and READMEs so they work offline
+with the matching release. Keep external links only when the task requires outside documentation.
 
 ## Keep test fixtures isolated
 

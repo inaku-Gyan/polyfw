@@ -7,6 +7,8 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
+<p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
+
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Install](#install)
@@ -34,30 +36,37 @@ plfw init
 ```
 
 [Edit the generated configuration](docs/configuration.md#initialize-a-configuration) to match
-its workspace, chip and firmware packages. The `firmware-demos` example registers `led-demo`
-and `buzzer-demo` for the same physical board through the `demo-board` platform. From that
-project or any subdirectory:
+its workspace, chip and firmware packages.
+
+From your project directory, list the available firmware targets and pick one to build and run.
 
 ```sh
-plfw info
-plfw select led-demo --release
-plfw verify --all-firmwares
-plfw build --all-firmwares --release
-plfw flash
-plfw select buzzer-demo --release
-plfw flash
+plfw info                            # Show firmware targets, the saved selection, and ELF status
+
+plfw select                          # Open the interactive firmware picker and save your selection
+plfw build                           # Build the selected firmware's ELF
+plfw flash                           # Flash the selected firmware's ELF and exit
+
+plfw select led-demo --release       # Or select the given firmware
+plfw build                           # Build with the release profile
+plfw run                             # Flash the selected firmware's ELF and stream RTT logs
+
+plfw build buzzer-demo               # Or build the given firmware
+plfw flash buzzer-demo
+
+plfw fmt                             # Format the selected firmware's source files in place
+plfw lint                            # Run MCU and host Clippy
 ```
 
-`verify --all-firmwares` checks formatting, runs MCU and host Clippy, and runs host tests for
-both packages. `build --all-firmwares --release` creates both release images; the saved selection
-chooses which image to flash.
-`run`, `flash` and `attach` use an existing image, so rebuild after changing source. Use
-`plfw run` to flash and monitor, or `plfw attach` to monitor firmware already on the board.
+Rebuild after changing the source. Use `plfw attach` with the matching ELF to monitor firmware
+already running on the board.
+
+`plfw verify --all-firmwares` checks formatting and runs Clippy and tests for all registered firmware.
 
 To operate on a project from elsewhere:
 
 ```sh
-plfw --project-root /path/to/firmware-demos info
+plfw --project-root /path/to/your/project info
 ```
 
 Use `plfw help build` for command help, or see [Usage](docs/usage.md) for the full workflow.
