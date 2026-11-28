@@ -3,8 +3,10 @@
 The `blinky` firmware toggles the board's green user LED (LD2 on PA5) every 500 ms using
 SysTick. [ST Nucleo-64 user manual](https://www.st.com/resource/en/user_manual/dm00105823.pdf)
 
-The Cargo package contains one `no_std` binary. The `nucleo-f401re` platform uses probe-rs chip
-`STM32F401RETx`, with 512 KiB of flash and 96 KiB of SRAM in the linker script.
+The Cargo package uses one `main.rs` for both the MCU firmware and the host unit-test target.
+The MCU build enables `no_std` and `no_main` and includes the hardware entry point and panic
+handler. The `nucleo-f401re` platform uses probe-rs chip `STM32F401RETx`, with 512 KiB of flash and
+96 KiB of SRAM in the linker script.
 [Firmware source](src/main.rs) · [Project configuration](polyfw.toml) · [Linker memory map](memory.x)
 
 ## Build and flash
