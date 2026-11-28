@@ -5,7 +5,6 @@ use std::process::Command;
 use serde::Deserialize;
 
 use super::model::{CargoContext, ResolvedTarget, Selection};
-use crate::profile::Profile;
 
 pub(crate) fn workspace_cargo(workspace: &Path) -> Command {
     let command = workspace_command(workspace, "cargo");
@@ -196,20 +195,19 @@ fn resolve_custom_target(path: &Path) -> crate::InternalResult<ResolvedTarget> {
     })
 }
 
-pub(crate) fn firmware_elf_path(selection: &Selection, executable: Option<PathBuf>) -> PathBuf {
-    if let Some(executable) = executable {
-        return executable;
-    }
+pub(crate) fn firmware_target_dir(selection: &Selection) -> PathBuf {
     selection
         .cargo
         .target_dir
         .join(&selection.cargo.target.name)
-        .join(
-            selection
-                .profile
-                .as_ref()
-                .map_or("debug", Profile::directory),
-        )
+}
+
+pub(crate) fn firmware_elf_path(selection: &Selection, executable: Option<PathBuf>) -> PathBuf {
+    if let Some(executable) = executable {
+        return executable;
+    }
+    firmware_target_dir(selection)
+        .join(selection.profile_directory())
         .join(format!(
             "{}{}",
             selection.resolved_bin.name, selection.cargo.target.executable_suffix

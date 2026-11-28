@@ -630,6 +630,93 @@ fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashin
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn multi_firmware_example_rejects_images_shared_across_profiles() {
+    let example = Example::new("multi-firmware");
+    let manifest = example.root.join("firmwares/buzzer-demo/Cargo.toml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        source.replace(
+            "[[bin]]\nname = \"buzzer-demo\"",
+            "[[bin]]\nname = \"led-demo\"",
+        ),
+    )
+    .unwrap();
+
+    example.run(&["select", "led-demo", "--dev"]);
+    let state = example.root.join(".polyfw-state/selected");
+    let launch = example.root.join(".vscode/launch.json");
+    let previous_state = fs::read(&state).unwrap();
+    let previous_launch = fs::read(&launch).unwrap();
+    let (probe_path, probe_log) = fake_probe::install(&example.root);
+
+    let target = "thumbv7em-none-eabihf";
+    let image_dir = example.root.join("target/firmware");
+    let led_target = image_dir.join("led-demo").join(target);
+    let buzzer_target = image_dir.join("buzzer-demo").join(target);
+    fs::create_dir_all(&led_target).unwrap();
+    let alias = led_target.join("release");
+
+    for (profile, directory) in [("dev", "debug"), ("release-debug", "release-debug")] {
+        let other = buzzer_target.join(directory);
+        fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(&other, &alias).unwrap();
+        assert!(!alias.join("led-demo").exists());
+        let selection = failed(
+            example
+                .command(&["select", "led-demo", "--release"])
+                .output()
+                .unwrap(),
+            "ambiguous firmware image",
+        );
+        let stderr = String::from_utf8_lossy(&selection.stderr);
+        for expected in [
+            "`led-demo`",
+            "`buzzer-demo`",
+            "`release`",
+            &format!("`{profile}`"),
+        ] {
+            assert!(stderr.contains(expected), "{stderr}");
+        }
+        assert_eq!(fs::read(&state).unwrap(), previous_state);
+        assert_eq!(fs::read(&launch).unwrap(), previous_launch);
+
+        example.run(&["build", "buzzer-demo", "--profile", profile]);
+        assert_eq!(
+            alias.join("led-demo").canonicalize().unwrap(),
+            other.join("led-demo").canonicalize().unwrap(),
+        );
+        for action in ["run", "flash", "attach"] {
+            failed(
+                example
+                    .command(&[action, "led-demo", "--release"])
+                    .env("PATH", &probe_path)
+                    .env("POLYFW_TEST_PROBE_LOG", &probe_log)
+                    .output()
+                    .unwrap(),
+                "ambiguous firmware image",
+            );
+            assert!(!probe_log.exists(), "{action} launched probe-rs");
+        }
+        fs::remove_file(&alias).unwrap();
+    }
+
+    let led_debug = led_target.join("debug");
+    fs::create_dir(&led_debug).unwrap();
+    std::os::unix::fs::symlink(led_debug, &alias).unwrap();
+    failed(
+        example
+            .command(&["select", "led-demo", "--release"])
+            .output()
+            .unwrap(),
+        "ambiguous firmware image",
+    );
+    assert_eq!(fs::read(&state).unwrap(), previous_state);
+    assert_eq!(fs::read(&launch).unwrap(), previous_launch);
+}
+
 #[test]
 fn multi_firmware_example_respects_target_conditions_for_checks() {
     let example = Example::new("multi-firmware");

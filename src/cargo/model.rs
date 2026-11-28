@@ -121,6 +121,12 @@ pub(crate) struct Selection {
     pub(crate) resolved_bin: ResolvedBin,
 }
 
+impl Selection {
+    pub(crate) fn profile_directory(&self) -> &str {
+        self.profile.as_ref().map_or("debug", Profile::directory)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct FirmwareCargo {
     pub(crate) cargo: CargoContext,

@@ -197,6 +197,9 @@ a build.
 The multi-firmware build and debug test builds both firmwares with the saved `release-debug`
 profile. It checks the shared intermediate directory and separate ELFs, then verifies the
 selected ELF and chip in both VS Code entries and, on Unix, in the arguments to a fake probe-rs.
+Another Unix test aliases a release output to the other firmware's dev and custom profile
+directories. It checks that selection leaves the existing files intact before a build and that
+image-based hardware commands reject the conflict before launching probe-rs after the build.
 The multi-workspace demo tests also check that a batch rejects same-named images sharing a path
 before building any firmware, and allows IDs referring to the same build to share its image.
 

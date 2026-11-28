@@ -169,12 +169,12 @@ final images. Cargo can replace a shared public filename in a later build. Cargo
 decide reuse.
 
 Batch builds validate final paths at the build profile before launching any build stages.
-Hardware actions that consume an ELF and managed editor generation check for ambiguous final paths
-among registered firmwares at the effective profile. The comparison resolves the nearest existing
-path ancestor so directory aliases are recognized before the first build. A shared path is valid
-when the registrations resolve to the same Cargo workspace, working directory, package, binary,
-compilation target, intermediate directory and chip. Custom target identity includes the resolved
-JSON file. See [hardware usage](usage.md#flash-and-monitor) for the diagnostic and resolution.
+Hardware actions that consume an ELF and managed editor generation also check
+[paths across profiles](usage.md#flash-and-monitor). Path comparison resolves the nearest existing
+ancestor so directory aliases can be recognized before an ELF exists. A shared path is valid when
+the registrations resolve to the same Cargo workspace, working directory, package, binary,
+compilation target, intermediate directory, profile directory and chip. Custom target identity
+includes the resolved JSON file.
 
 Single-firmware clean delegates package cleanup with firmware and host targets using Cargo's
 default profile rules. All-firmware clean deduplicates directory contexts and delegates full

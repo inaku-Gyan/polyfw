@@ -281,10 +281,15 @@ plfw run buzzer-demo --release
 `run`, `flash` and `attach` use an existing ELF and **never build**. `attach` needs the ELF that
 matches the running firmware. `reset` requires no ELF. The registry supplies the chip.
 
-Before starting probe-rs, `run`, `flash` and `attach` check the expected image path at the effective
-profile against the other registered firmwares. They report the path and the conflicting firmware
-IDs if different Cargo builds or chips share it. Set distinct `target-dir` values for those
-firmwares. Compatible intermediates can share a `build-dir`.
+Before starting probe-rs, `run`, `flash` and `attach` compare the selected image with the expected
+paths for every registered firmware. They check the effective profile, `dev` and `release`, and
+existing profile directories in each firmware's target output. This catches directory aliases
+across profiles, including for the same firmware. Cargo's `dev` and `test` share `debug` and its
+`release` and `bench` share `release`.
+
+When different Cargo builds or chips share a path, the error names the path, firmware IDs, and
+profiles. Set distinct `target-dir` values or restore separate profile directories. Compatible
+intermediates can share a `build-dir`.
 
 The four firmware hardware commands accept transient `--probe VID:PID[:SERIAL]`, `--speed KHZ` and
 `--connect-under-reset` options. Omitted probe/speed options are delegated to probe-rs. For example:

@@ -206,7 +206,7 @@ impl Project {
         Ok(Artifact::from_selection(&selection, None))
     }
 
-    /// Resolves an ELF for hardware use and rejects paths shared by different builds or chips.
+    /// Resolves an ELF for hardware use and checks for image conflicts across firmwares and profiles.
     ///
     /// The returned artifact reports whether the file is present.
     pub fn artifact_for_hardware(
