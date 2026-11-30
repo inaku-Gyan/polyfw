@@ -224,6 +224,7 @@ pub(crate) enum InfoJsonVersion {
     V2,
 }
 
+// Clap lists subcommands in declaration order in top-level help.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Task {
     /// Create a polyfw.toml template and local Git ignore rules.
@@ -241,16 +242,6 @@ pub(crate) enum Task {
   plfw --project-root /path/to/firmware-demos init"
     )]
     Init,
-
-    /// Print or write JSON Schema for this version's polyfw.toml.
-    ///
-    /// Its $id points to the exact package version's Git tag, including prerelease suffixes.
-    /// Works without a project, Rust installation or hardware tools.
-    Schema {
-        /// Write to FILE instead of stdout; relative paths start at the current directory.
-        #[arg(short, long, value_name = "FILE")]
-        output: Option<PathBuf>,
-    },
 
     /// Inspect registered firmwares, existing images and the saved selection.
     ///
@@ -315,20 +306,6 @@ pub(crate) enum Task {
         profile: ProfileArgs,
     },
 
-    /// Clean a firmware package or the registered Cargo output directories.
-    ///
-    /// One firmware uses Cargo package cleaning for its target and the host target, with
-    /// Cargo's default profile rules. --all-firmwares performs full cleaning per directory
-    /// context, including dependencies and outputs from unregistered/manual Cargo builds
-    /// that share those directories. The notice lists registered firmware sharing them.
-    #[command(
-        verbatim_doc_comment,
-        after_long_help = "Examples:
-  plfw clean led-demo
-  plfw clean --all-firmwares"
-    )]
-    Clean(FirmwareArgs),
-
     /// Build the selected firmware or every registered firmware with Cargo.
     ///
     /// Build each firmware from its resolved working directory with --locked and the
@@ -353,9 +330,6 @@ pub(crate) enum Task {
         #[command(flatten)]
         profile: ProfileArgs,
     },
-
-    /// List connected probes using probe-rs; no project or Rust tools required.
-    Probes,
 
     /// Flash and verify an existing ELF, then start and monitor RTT/defmt.
     ///
@@ -424,6 +398,9 @@ pub(crate) enum Task {
     /// when VS Code generation is enabled.
     Reset(ProbeArgs),
 
+    /// List connected probes using probe-rs; no project or Rust tools required.
+    Probes,
+
     /// Rewrite formatting for firmware and selected local dependencies.
     ///
     /// Run cargo fmt in place for the firmware and reachable path packages matched
@@ -486,6 +463,30 @@ pub(crate) enum Task {
   plfw verify --all-firmwares"
     )]
     Verify(FirmwareArgs),
+
+    /// Clean a firmware package or the registered Cargo output directories.
+    ///
+    /// One firmware uses Cargo package cleaning for its target and the host target, with
+    /// Cargo's default profile rules. --all-firmwares performs full cleaning per directory
+    /// context, including dependencies and outputs from unregistered/manual Cargo builds
+    /// that share those directories. The notice lists registered firmware sharing them.
+    #[command(
+        verbatim_doc_comment,
+        after_long_help = "Examples:
+  plfw clean led-demo
+  plfw clean --all-firmwares"
+    )]
+    Clean(FirmwareArgs),
+
+    /// Print or write JSON Schema for this version's polyfw.toml.
+    ///
+    /// Its $id points to the exact package version's Git tag, including prerelease suffixes.
+    /// Works without a project, Rust installation or hardware tools.
+    Schema {
+        /// Write to FILE instead of stdout; relative paths start at the current directory.
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
 }
 
 #[cfg(test)]

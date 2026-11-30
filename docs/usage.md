@@ -12,20 +12,20 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | Command | Purpose | Aliases |
 | --- | --- | --- |
 | `init` | Create a configuration template for an existing firmware project | |
-| `schema` | Print or write the project configuration's JSON Schema | |
 | `info` | Inspect firmwares, saved selection and existing firmware images | `i` |
 | `select` | Save or clear a firmware and optional profile | `s` |
 | `build` | Build firmware | `b` |
-| `clean` | Remove firmware artifacts | |
-| `fmt` | Format selected source files in place | |
-| `lint` | Run MCU and host Clippy, denying warnings | |
-| `test` | Run host tests and doctests | `t` |
-| `verify` | Check formatting, run Clippy, then run host tests | `v` |
-| `probes` | List connected probes | |
 | `run` | Flash and verify an existing image, then monitor | |
 | `flash` | Flash and verify an existing image, reset and exit | `f`, `download`, `d` |
 | `attach` | Monitor an existing image without flashing | |
 | `reset` | Reset a board without an image | |
+| `probes` | List connected probes | |
+| `fmt` | Format selected source files in place | |
+| `lint` | Run MCU and host Clippy, denying warnings | |
+| `test` | Run host tests and doctests | `t` |
+| `verify` | Check formatting, run Clippy, then run host tests | `v` |
+| `clean` | Remove firmware artifacts | |
+| `schema` | Print or write the project configuration's JSON Schema | |
 
 `plfw` does not forward arbitrary Cargo arguments. Define targets, features and profiles in the
 consuming project, or invoke Cargo directly when an operation needs different flags.
