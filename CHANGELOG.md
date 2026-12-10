@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.1]
+
+### Changed
+
+- `plfw --help` lists subcommands in firmware workflow order.
+  [Command overview](docs/usage.md#command-overview)
+- Updated the locked versions of `clap` to `4.6.10` and `toml` to `1.2.3`.
+- Updated the locked Serde packages to `1.0.230` after `1.0.229` was yanked.
+
 ## [0.5.0]
 
 ### Breaking changes
@@ -117,6 +126,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.5.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.2.0...v0.3.0
