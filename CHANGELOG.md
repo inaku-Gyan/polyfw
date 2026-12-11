@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.6.0]
+
+### Breaking changes
+
+- Package-scoped `plfw clean` requires a current Cargo lockfile. If Cargo reports a missing or
+  stale lockfile, run `plfw lock --working-dir <DIR>` with the directory shown in the error.
+
+### Added
+
+- `plfw lock` creates or synchronizes Cargo lockfiles for one firmware, all registered firmwares
+  (`--all-firmwares`), or an explicit Cargo working directory. It resolves dependencies without
+  compiling and reuses compatible locked versions.
+  [Lockfile synchronization](docs/usage.md#synchronize-a-cargo-lockfile)
+- Rust callers can use `Project::sync_lockfile`, `Project::sync_all_lockfiles`, and
+  `polyfw::sync_lockfile` to synchronize lockfiles.
+
+### Changed
+
+- Cargo failures report the working directory and the owning workspace when known. The CLI
+  includes a lockfile repair command when a locked Cargo invocation fails.
+- Refreshed locked dependencies, including `ctrlc` 3.5.4, `dialoguer` 0.12.1, and `serde_json` 1.0.157.
+
+### Fixed
+
+- Platform-condition metadata probes use a temporary lockfile when the consuming workspace
+  configures a custom Cargo lockfile path.
+
 ## [0.5.1]
 
 ### Changed
@@ -126,6 +153,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.6.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.3.0...v0.4.0
