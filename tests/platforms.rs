@@ -719,6 +719,25 @@ fn package_clean_requires_a_lockfile_that_lock_can_create_from_a_workspace_membe
     let manifest = member.join("Cargo.toml");
     let source = fs::read_to_string(&manifest).unwrap();
     fs::write(manifest, source.replace("0.1.0", "0.1.1")).unwrap();
+
+    for action in ["clean", "build"] {
+        let output = fixture.command(&[action, "led-demo"]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "{action} accepted a stale lockfile"
+        );
+        assert!(
+            stderr.contains("--locked was passed to prevent this"),
+            "{stderr}"
+        );
+        assert_eq!(
+            fs::read(&lockfile).unwrap(),
+            previous,
+            "{action} changed Cargo.lock"
+        );
+    }
+
     succeed(fixture.command(&["lock", "led-demo"]).output().unwrap());
     assert_ne!(fs::read(lockfile).unwrap(), previous);
     succeed(fixture.command(&["clean", "led-demo"]).output().unwrap());
