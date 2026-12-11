@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::InternalResult as Result;
 use crate::config::{
     REGISTRY_FILE,
-    model::{Firmware, Registry},
+    model::{Firmware, Platform, Registry},
 };
+use crate::error::CargoFailure;
 
 use super::model::{CargoContext, FirmwareCargo, Metadata, ResolvedBin, Selection};
 use super::runner;
@@ -23,41 +25,12 @@ pub(crate) fn resolve(
         .filter(|(id, firmware)| include(id, firmware));
     for (id, firmware) in firmwares {
         let platform = &registry.platforms[&firmware.platform];
-        let working_dir = canonical(
-            &root.join(
-                firmware
-                    .working_dir
-                    .as_deref()
-                    .or(platform.working_dir.as_deref())
-                    .unwrap_or("."),
-            ),
+        let mut cargo = configured_cargo(root, id, firmware, platform)?;
+        cargo.target = runner::resolve_target(
+            &cargo.working_dir,
+            &platform.target,
+            cargo.build_dir_override.is_some(),
         )?;
-        if !working_dir.is_dir() {
-            return Err(format!(
-                "firmware {id} working-dir is not a directory: {}",
-                working_dir.display()
-            )
-            .into());
-        }
-        let build_dir_override = firmware
-            .build_dir
-            .as_ref()
-            .or(platform.build_dir.as_ref())
-            .map(|value| absolute_directory(root, value));
-        let target_dir_override = firmware
-            .target_dir
-            .as_ref()
-            .or(platform.target_dir.as_ref())
-            .map(|value| absolute_directory(root, value));
-        let target =
-            runner::resolve_target(&working_dir, &platform.target, build_dir_override.is_some())?;
-        let mut cargo = CargoContext {
-            target,
-            working_dir,
-            target_dir_override,
-            build_dir_override,
-            ..CargoContext::default()
-        };
         let key = (cargo.clone(), platform.target.clone());
         if !metadata.contains_key(&key) {
             metadata.insert(
@@ -128,6 +101,41 @@ pub(crate) fn resolve(
     Ok(resolved)
 }
 
+pub(crate) fn configured_cargo(
+    root: &Path,
+    id: &str,
+    firmware: &Firmware,
+    platform: &Platform,
+) -> Result<CargoContext> {
+    let directory = firmware
+        .working_dir
+        .as_deref()
+        .or(platform.working_dir.as_deref())
+        .unwrap_or(".");
+    let working_dir = canonical(&root.join(directory))?;
+    if !working_dir.is_dir() {
+        return Err(format!(
+            "firmware {id} working-dir is not a directory: {}",
+            working_dir.display()
+        )
+        .into());
+    }
+    Ok(CargoContext {
+        working_dir,
+        build_dir_override: firmware
+            .build_dir
+            .as_ref()
+            .or(platform.build_dir.as_ref())
+            .map(|value| absolute_directory(root, value)),
+        target_dir_override: firmware
+            .target_dir
+            .as_ref()
+            .or(platform.target_dir.as_ref())
+            .map(|value| absolute_directory(root, value)),
+        ..CargoContext::default()
+    })
+}
+
 fn absolute_directory(root: &Path, value: &str) -> PathBuf {
     let path = root.join(value);
     // Preserve native filesystem semantics for parent components following symlinks.
@@ -139,25 +147,36 @@ pub(crate) fn cargo_metadata_for(
     target: Option<&str>,
     dependencies: bool,
 ) -> Result<Metadata> {
-    let mut command = runner::cargo_command(context);
-    command.args(["metadata", "--locked", "--format-version", "1"]);
-    if let Some(target) = target {
-        // metadata has no --target switch; align its native target default with builds.
-        command.env("CARGO_BUILD_TARGET", target);
-    }
+    let mut command = metadata_command(context, target);
+    command.arg("--locked");
     if !dependencies {
         command.arg("--no-deps");
     }
     let output = command.output()?;
     if !output.status.success() {
-        return Err(format!(
-            "cargo metadata failed for {}: {}",
-            context.working_dir.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
+        return Err(CargoFailure::new(
+            &context.working_dir,
+            &context.workspace,
+            dependencies,
+            format!(
+                "cargo metadata failed with {}\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
         )
         .into());
     }
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+pub(crate) fn metadata_command(context: &CargoContext, target: Option<&str>) -> Command {
+    let mut command = runner::cargo_command(context);
+    command.args(["metadata", "--format-version", "1"]);
+    if let Some(target) = target {
+        // metadata has no --target switch; align its native target default with builds.
+        command.env("CARGO_BUILD_TARGET", target);
+    }
+    command
 }
 
 fn canonical(path: &Path) -> Result<PathBuf> {

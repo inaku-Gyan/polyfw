@@ -28,7 +28,8 @@ fn main() -> ExitCode {
     match result {
         Ok(exit) => exit,
         Err(error) => {
-            let advice = error.downcast_ref::<polyfw::Error>().map(|error| match error.kind() {
+            let library_error = error.downcast_ref::<polyfw::Error>();
+            let advice = library_error.map(|error| match error.kind() {
                 ErrorKind::ProjectRoot => "; use --project-root <DIR>",
                 ErrorKind::UnknownFirmware => "; run plfw info for valid names",
                 ErrorKind::StaleSelection => ";\n    run `plfw select [FIRMWARE]` to replace it or `plfw select --clear` to reset selection",
@@ -36,6 +37,23 @@ fn main() -> ExitCode {
                 _ => "",
             }).unwrap_or_default();
             ui.error(&format!("{error}{advice}"));
+            if let Some(failure) = library_error.and_then(polyfw::Error::cargo_failure)
+                && failure.locked
+            {
+                if let Some(directory) = failure.working_dir.to_str() {
+                    #[cfg(windows)]
+                    let quoted = directory.replace('\'', "''");
+                    #[cfg(not(windows))]
+                    let quoted = directory.replace('\'', "'\\''");
+                    eprintln!(
+                        "    If Cargo reports a missing or stale lockfile, run plfw lock --working-dir '{quoted}'"
+                    );
+                } else {
+                    eprintln!(
+                        "    If Cargo reports a missing or stale lockfile, pass the Cargo working directory above to plfw lock --working-dir"
+                    );
+                }
+            }
             ExitCode::FAILURE
         }
     }

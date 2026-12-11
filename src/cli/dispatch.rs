@@ -24,6 +24,16 @@ pub(crate) fn run(task: Task, root: Option<&Path>, ui: &Ui) -> Result<ExitCode> 
         }
         return Ok(ExitCode::SUCCESS);
     }
+    if let Task::Lock {
+        working_dir: Some(directory),
+        ..
+    } = task
+    {
+        let mut progress = |event: ProgressEvent<'_>| ui.progress_event(event);
+        let options = Options::new(OutputMode::Inherit).with_progress(&mut progress);
+        polyfw::sync_lockfile(directory, options)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let directory = std::env::current_dir()?;
     if let Task::Probes = task {
         probe::list(&directory, ui)?;
@@ -98,6 +108,23 @@ fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {
         } => {
             project.save_selection(firmware.as_deref(), profile.explicit().as_ref(), options)?;
         }
+        Task::Lock {
+            firmware,
+            select,
+            all_firmwares,
+            working_dir: None,
+        } => {
+            if all_firmwares {
+                project.sync_all_lockfiles(options)?;
+            } else {
+                let choice = match (select, firmware.as_deref()) {
+                    (true, firmware) => FirmwareChoice::Save(firmware),
+                    (false, Some(id)) => FirmwareChoice::Explicit(id),
+                    (false, None) => FirmwareChoice::WithSaved(None),
+                };
+                project.sync_lockfile(choice, options)?;
+            }
+        }
         Task::Build { firmwares, profile } => {
             project.build(target(&firmwares), profile.explicit().as_ref(), options)?;
         }
@@ -157,7 +184,13 @@ fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {
         Task::Reset(target) => {
             probe::run(project, ui, Action::Reset, &target, None, options)?;
         }
-        Task::Init | Task::Schema { .. } | Task::Probes => {
+        Task::Init
+        | Task::Lock {
+            working_dir: Some(_),
+            ..
+        }
+        | Task::Schema { .. }
+        | Task::Probes => {
             unreachable!("handled before opening the project")
         }
     }

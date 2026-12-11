@@ -19,6 +19,7 @@ pub use init::{InitReport, initialize};
 pub use selection::{
     ClearReport, FirmwareChoice, FirmwareTarget, PickRequest, Removal, SavedSelection,
 };
+pub use workflow::sync_lockfile;
 
 /// Firmware declarations available directly from project configuration.
 #[derive(Clone, Copy, Debug)]

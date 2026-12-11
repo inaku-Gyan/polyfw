@@ -14,6 +14,7 @@ fn help_version_and_schema_work_without_a_project_or_rust_tools() {
         vec!["--help"],
         vec!["help", "build"],
         vec!["help", "init"],
+        vec!["help", "lock"],
         vec!["init", "--help"],
     ] {
         let output = fixture.command().args(args).output().unwrap();

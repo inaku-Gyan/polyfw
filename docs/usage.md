@@ -24,6 +24,7 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `lint` | Run MCU and host Clippy, denying warnings | |
 | `test` | Run host tests and doctests | `t` |
 | `verify` | Check formatting, run Clippy, then run host tests | `v` |
+| `lock` | Synchronize Cargo lockfiles | |
 | `clean` | Remove firmware artifacts | |
 | `schema` | Print or write the project configuration's JSON Schema | |
 
@@ -187,12 +188,51 @@ Opening a project validates the whole `polyfw.toml`. Cargo validation follows th
 | --- | --- |
 | Single-firmware `build`, `fmt`, `lint`, `test`, `verify`, and `info --firmware` | The selected firmware and the dependencies the command needs |
 | Single-firmware `clean` | Registrations with the selected `package` value, to report which share output directories |
+| `lock` | The selected firmwares' Cargo contexts, or the explicit `--working-dir` |
 | `info` overview and `--all-firmwares` | All registered firmwares |
 | `run`, `flash`, `attach`, and any selection save that generates a debug configuration | All registered firmwares, to check for [shared image paths](#flash-and-monitor) |
 | Standalone `select` with editor generation disabled, `select --clear`, and `reset` without a managed editor save | Configuration only |
 
 Cargo may load other members of the selected workspace. Checks and firmware details also follow
 the [configured local dependency scope](configuration.md#select-local-dependencies-for-checks).
+
+## Synchronize a Cargo lockfile
+
+Use `plfw lock` to create or synchronize Cargo lockfiles. Cargo runs `metadata --format-version 1`
+from each chosen working directory with its effective toolchain and configuration. This resolves
+dependencies without compiling and reuses compatible locked versions. Review the resulting lockfiles
+and commit them with the manifest changes that require them.
+Use `cargo update` in the owning workspace to change already locked dependency versions.
+
+```sh
+plfw lock
+plfw lock led-demo
+plfw lock -s led-demo
+plfw lock --all-firmwares
+plfw lock --working-dir ../shared
+```
+
+`lock` uses the saved firmware or opens the picker when no firmware is saved. A named firmware
+directly selects its working directory and bypasses saved selection. `-s` / `--select` follows the
+[selection save rules](#save-a-firmware-and-profile), saving the named firmware or a fresh picker
+choice before running Cargo. A successful save is retained if synchronization fails.
+
+`--all-firmwares` (`-a`) uses all registered firmwares and bypasses saved selection. Registrations
+with the same canonical working directory, target and Cargo output directory overrides share an
+invocation. The first firmware ID in each group determines its order. The batch stops at the first
+failure and keeps lockfiles already written. Use `plfw verify --all-firmwares` to validate the result
+after synchronization. The batch option conflicts with a firmware ID and `--select`.
+
+`--working-dir` runs independently of `polyfw.toml` and `--project-root`. Relative directories
+start at the caller's working directory. The option conflicts with a firmware ID, `--select` and
+`--all-firmwares`.
+
+Builds, Clippy, tests and package cleaning pass `--locked`. Formatting and firmware details also
+require a current lockfile when they read a complete dependency graph. The `info` overview,
+selection, existing-image commands and full `clean --all-firmwares` can run with a missing or stale
+lockfile. If Cargo reports that a lockfile is missing or needs updating, use the
+`plfw lock --working-dir` command in the error. For multi-workspace checks, that directory can
+belong to a local dependency.
 
 ## Build, check and clean
 
@@ -379,6 +419,6 @@ colors and Unicode marks. `--color always` and `--color never` override automati
 | ELF missing | Run the reported build command for that firmware and profile |
 | Host lint/test tries to compile hardware code | Configure the package's [test targets and host compilation](configuration.md#prepare-the-cargo-project) |
 | A local dependency is missing from checks | Inspect `info --firmware led-demo` and canonical directory-glob matching |
-| `--locked` fails | Update and commit the owning workspace's lockfile with Cargo |
+| `--locked` fails | [Synchronize](#synchronize-a-cargo-lockfile) the owning workspace's lockfile using the reported Cargo working directory |
 | Probe missing or ambiguous | Check `plfw probes`, host permissions and the explicit `--probe` selector |
 | VS Code changes disappear | Disable launch generation before maintaining that file yourself |

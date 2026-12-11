@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde::Deserialize;
 
@@ -11,7 +11,8 @@ use crate::{
     StageTarget,
 };
 
-use super::model::{FirmwareCargo, MetadataTarget, Selection};
+use super::context::{configured_cargo, metadata_command};
+use super::model::{CargoContext, FirmwareCargo, MetadataTarget, Selection};
 use super::runner;
 use super::scope::{self, PackageScope, WorkspaceScope};
 
@@ -26,6 +27,42 @@ pub enum Check {
     Test,
     /// Check formatting, then run Clippy and tests.
     Verify,
+}
+
+pub(crate) fn sync_lockfile(
+    cargo: &CargoContext,
+    target: Option<&str>,
+    subjects: Vec<String>,
+    output: OutputMode,
+    progress: Option<&mut dyn FnMut(ProgressEvent<'_>)>,
+) -> Result<RunReport> {
+    let stage = lock_stage(cargo, target, subjects);
+    process::run(vec![stage], output, progress, None)
+}
+
+pub(crate) fn lock_stages(root: &Path, registry: &Registry) -> Result<Vec<Invocation>> {
+    let mut stages = Vec::new();
+    let mut stage_indices = BTreeMap::new();
+    for (id, firmware) in &registry.firmwares {
+        let platform = &registry.platforms[&firmware.platform];
+        let cargo = configured_cargo(root, id, firmware, platform)
+            .map_err(|error| Error::new(ErrorKind::Cargo, error))?;
+        let index = *stage_indices
+            .entry((cargo, platform.target.as_str()))
+            .or_insert_with_key(|(cargo, target)| {
+                let index = stages.len();
+                stages.push(lock_stage(cargo, Some(target), Vec::new()));
+                index
+            });
+        stages[index].subjects.push(id.clone());
+    }
+    Ok(stages)
+}
+
+fn lock_stage(cargo: &CargoContext, target: Option<&str>, subjects: Vec<String>) -> Invocation {
+    let mut command = metadata_command(cargo, target);
+    command.stdout(Stdio::null());
+    Invocation::new(StageKind::Lock, None, subjects, command, &cargo.workspace)
 }
 
 pub(crate) fn build(
@@ -60,6 +97,7 @@ pub(crate) fn build_stages(selections: &[Selection]) -> Vec<Invocation> {
                 Some(StageTarget::Embedded),
                 vec![selection.id.clone()],
                 build_command(selection),
+                &selection.cargo.workspace,
             );
             invocation.profile = selection.profile.clone();
             invocation
@@ -168,6 +206,7 @@ pub(crate) fn clean(
                 None,
                 vec![selection.id.clone()],
                 clean_command(selection, all_firmwares),
+                &context.workspace,
             );
             invocation.clean = Some(CleanScope {
                 target_dir: context.target_dir.clone(),
@@ -210,7 +249,7 @@ pub(crate) fn clean_command(selection: &Selection, all_firmwares: bool) -> Comma
             .arg(&selection.firmware.package)
             .arg("--target")
             .arg(&selection.platform.target)
-            .args(["--target", "host-tuple"]);
+            .args(["--target", "host-tuple", "--locked"]);
     }
     command
 }
@@ -240,7 +279,13 @@ pub(crate) fn fmt_stages(scopes: &[WorkspaceScope], check: bool) -> Vec<Invocati
         } else {
             StageKind::Format
         };
-        stages.push(Invocation::new(kind, None, names, command));
+        stages.push(Invocation::new(
+            kind,
+            None,
+            names,
+            command,
+            &scope.cargo.workspace,
+        ));
     }
     stages
 }
@@ -264,6 +309,7 @@ pub(crate) fn lint_stages(scopes: &[WorkspaceScope]) -> Vec<Invocation> {
                 Some(StageTarget::Embedded),
                 names,
                 command,
+                &scope.cargo.workspace,
             ));
         }
     }
@@ -297,6 +343,7 @@ pub(crate) fn lint_stages(scopes: &[WorkspaceScope]) -> Vec<Invocation> {
             Some(StageTarget::Host),
             names,
             host,
+            &scope.cargo.workspace,
         ));
     }
     stages
@@ -314,6 +361,7 @@ pub(crate) fn test_stages(scopes: &[WorkspaceScope]) -> Vec<Invocation> {
             Some(StageTarget::Host),
             names,
             command,
+            &scope.cargo.workspace,
         ));
     }
     stages

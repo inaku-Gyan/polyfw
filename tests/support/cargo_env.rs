@@ -12,6 +12,7 @@ pub(crate) fn isolate_cargo_environment(mut command: Command) -> Command {
         "CARGO_TARGET_DIR",
         "CARGO_BUILD_TARGET_DIR",
         "CARGO_BUILD_BUILD_DIR",
+        "CARGO_RESOLVER_LOCKFILE_PATH",
     ] {
         command.env_remove(key);
     }

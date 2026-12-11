@@ -386,6 +386,7 @@ impl Ui {
             ProgressEvent::Started(stage) => {
                 let action = match stage.kind {
                     StageKind::Build => "build",
+                    StageKind::Lock => "sync lockfile",
                     StageKind::Clean => "clean",
                     StageKind::Format => "format",
                     StageKind::FormatCheck => "format check",
@@ -408,6 +409,11 @@ impl Ui {
                     stage.total,
                     &self.label(action, &subjects, stage.target),
                 );
+                if stage.kind == StageKind::Lock
+                    && let Some(directory) = stage.working_dir
+                {
+                    eprintln!("    Cargo working directory {}", directory.display());
+                }
                 self.command(stage.command);
             }
             ProgressEvent::Finished {

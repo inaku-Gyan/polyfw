@@ -103,8 +103,8 @@ rustup target add thumbv7em-none-eabihf
 ```
 
 Use the consuming project's Rust pin. polyfw's own development compiler is independent of it.
-If a workspace has no lockfile, run `cargo generate-lockfile` there and commit the result.
-Keep a lockfile for every workspace used by the checks; build, lint and test use `--locked`.
+Keep a current lockfile for every workspace used by the checks. See
+[synchronizing a Cargo lockfile](usage.md#synchronize-a-cargo-lockfile) to generate or update it.
 
 ## Configure the firmware target
 
@@ -199,9 +199,9 @@ files. Cargo output directories are configured independently. Customize the gene
 against the same platform:
 
 ```toml
-#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.5.1/assets/polyfw.schema.json
+#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.6.0/assets/polyfw.schema.json
 
-config-version = "0.5.1"
+config-version = "0.6.0"
 min-polyfw-version = "0.3.0"
 
 [config]
@@ -356,7 +356,7 @@ min-polyfw-version <= CLI.version
 
 A newer CLI can read an older configuration while that contract remains supported. An older CLI
 can also read a newer contract when the file's minimum CLI allows it and the remaining content
-passes validation. For example, a file with `config-version = "0.5.1"` and
+passes validation. For example, a file with `config-version = "0.6.0"` and
 `min-polyfw-version = "0.3.0"` works with CLI `0.3.0` when it uses only behavior that CLI
 understands. A version declaration does not make unknown fields or invalid values acceptable.
 
