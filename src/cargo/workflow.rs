@@ -11,7 +11,7 @@ use crate::{
     StageTarget,
 };
 
-use super::context::metadata_command;
+use super::context::{configured_cargo, metadata_command};
 use super::model::{CargoContext, FirmwareCargo, MetadataTarget, Selection};
 use super::runner;
 use super::scope::{self, PackageScope, WorkspaceScope};
@@ -36,10 +36,33 @@ pub(crate) fn sync_lockfile(
     output: OutputMode,
     progress: Option<&mut dyn FnMut(ProgressEvent<'_>)>,
 ) -> Result<RunReport> {
+    let stage = lock_stage(cargo, target, subjects);
+    process::run(vec![stage], output, progress, None)
+}
+
+pub(crate) fn lock_stages(root: &Path, registry: &Registry) -> Result<Vec<Invocation>> {
+    let mut stages = Vec::new();
+    let mut stage_indices = BTreeMap::new();
+    for (id, firmware) in &registry.firmwares {
+        let platform = &registry.platforms[&firmware.platform];
+        let cargo = configured_cargo(root, id, firmware, platform)
+            .map_err(|error| Error::new(ErrorKind::Cargo, error))?;
+        let index = *stage_indices
+            .entry((cargo, platform.target.as_str()))
+            .or_insert_with_key(|(cargo, target)| {
+                let index = stages.len();
+                stages.push(lock_stage(cargo, Some(target), Vec::new()));
+                index
+            });
+        stages[index].subjects.push(id.clone());
+    }
+    Ok(stages)
+}
+
+fn lock_stage(cargo: &CargoContext, target: Option<&str>, subjects: Vec<String>) -> Invocation {
     let mut command = metadata_command(cargo, target);
     command.stdout(Stdio::null());
-    let stage = Invocation::new(StageKind::Lock, None, subjects, command, &cargo.workspace);
-    process::run(vec![stage], output, progress, None)
+    Invocation::new(StageKind::Lock, None, subjects, command, &cargo.workspace)
 }
 
 pub(crate) fn build(

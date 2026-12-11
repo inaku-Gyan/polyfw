@@ -24,7 +24,7 @@ use polyfw::Profile;
   Pass FIRMWARE for one invocation, or omit it to use the saved firmware and profile.
   If no firmware is saved, choose interactively; invalid saved state is an error.
   Use select or --select to save a firmware. Saving keeps only an explicit profile.
-  Build/check/clean commands accept --all-firmwares. Hardware commands use one firmware.
+  Build, check, lock and clean commands accept --all-firmwares. Hardware commands use one firmware.
   Pickers require a terminal. Use FIRMWARE or --all-firmwares in scripts.
   run, flash and attach use an existing image: run build after changing firmware source.
 
@@ -464,16 +464,18 @@ pub(crate) enum Task {
     )]
     Verify(FirmwareArgs),
 
-    /// Synchronize the lockfile for one Cargo workspace.
+    /// Synchronize Cargo lockfiles for selected firmware workspaces.
     ///
-    /// Cargo resolves dependencies from the selected working directory and reuses
-    /// compatible locked versions without compiling. Review the lockfile after syncing.
+    /// Cargo resolves dependencies from each selected working directory and reuses
+    /// compatible locked versions without compiling. A batch stops at the first failure
+    /// and keeps earlier lockfile writes. Review the lockfiles after syncing.
     #[command(
         verbatim_doc_comment,
         after_long_help = "Examples
   plfw lock
   plfw lock led-demo
   plfw lock -s led-demo
+  plfw lock --all-firmwares
   plfw lock --working-dir ../shared"
     )]
     Lock {
@@ -482,8 +484,11 @@ pub(crate) enum Task {
         /// Save FIRMWARE before syncing, or always open the picker and save its choice.
         #[arg(short, long)]
         select: bool,
+        /// Synchronize each distinct Cargo invocation of the registered firmwares.
+        #[arg(short = 'a', long, conflicts_with_all = ["firmware", "select"])]
+        all_firmwares: bool,
         /// Run Cargo from DIR without loading a polyfw project. Relative paths start at the caller.
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["firmware", "select"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["firmware", "select", "all_firmwares"])]
         working_dir: Option<PathBuf>,
     },
 
@@ -543,11 +548,14 @@ impl Task {
             | Self::Select { .. }
             | Self::Probes => None,
             Self::Lock {
-                firmware, select, ..
+                firmware,
+                select,
+                all_firmwares,
+                ..
             } => Some(FirmwareArgs {
                 firmware: firmware.clone(),
                 select: *select,
-                all_firmwares: false,
+                all_firmwares: *all_firmwares,
             }),
             Self::Clean(firmwares)
             | Self::Build { firmwares, .. }
@@ -731,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn lock_accepts_a_working_directory_or_a_single_firmware_choice() {
+    fn lock_accepts_a_working_directory_or_a_firmware_selection() {
         let cli =
             Cli::try_parse_from(["plfw", "lock", "--working-dir", "shared workspace"]).unwrap();
         assert!(matches!(
@@ -739,19 +747,21 @@ mod tests {
             Some(Task::Lock { working_dir: Some(directory), .. })
                 if directory.as_os_str() == "shared workspace"
         ));
-        for argument in ["led-demo", "-s", "--select"] {
+        for argument in ["led-demo", "-s", "--select", "-a", "--all-firmwares"] {
             let error = Cli::try_parse_from(["plfw", "lock", "--working-dir", "shared", argument])
                 .unwrap_err();
             assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
         }
-        for flag in ["--all-firmwares", "--release"] {
-            assert!(Cli::try_parse_from(["plfw", "lock", flag]).is_err());
+        for flag in ["-a", "--all-firmwares"] {
+            let cli = Cli::try_parse_from(["plfw", "lock", flag]).unwrap();
+            assert!(cli.command.unwrap().firmware_args().unwrap().all_firmwares);
         }
+        assert!(Cli::try_parse_from(["plfw", "lock", "--release"]).is_err());
     }
 
     #[test]
     fn all_firmwares_conflicts_with_a_firmware_and_select() {
-        for command in ["build", "clean", "fmt", "lint", "test", "verify"] {
+        for command in ["build", "clean", "fmt", "lint", "test", "verify", "lock"] {
             for argument in ["--select", "sentry-chassis"] {
                 let error = Cli::try_parse_from(["plfw", command, "--all-firmwares", argument])
                     .expect_err("all firmwares must reject single-firmware options");

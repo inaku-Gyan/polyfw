@@ -111,14 +111,19 @@ fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {
         Task::Lock {
             firmware,
             select,
+            all_firmwares,
             working_dir: None,
         } => {
-            let choice = match (select, firmware.as_deref()) {
-                (true, firmware) => FirmwareChoice::Save(firmware),
-                (false, Some(id)) => FirmwareChoice::Explicit(id),
-                (false, None) => FirmwareChoice::WithSaved(None),
-            };
-            project.sync_lockfile(choice, options)?;
+            if all_firmwares {
+                project.sync_all_lockfiles(options)?;
+            } else {
+                let choice = match (select, firmware.as_deref()) {
+                    (true, firmware) => FirmwareChoice::Save(firmware),
+                    (false, Some(id)) => FirmwareChoice::Explicit(id),
+                    (false, None) => FirmwareChoice::WithSaved(None),
+                };
+                project.sync_lockfile(choice, options)?;
+            }
         }
         Task::Build { firmwares, profile } => {
             project.build(target(&firmwares), profile.explicit().as_ref(), options)?;

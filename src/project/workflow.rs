@@ -70,6 +70,14 @@ impl Project {
         )
     }
 
+    /// Synchronizes lockfiles from the distinct Cargo invocations of all registered firmwares.
+    ///
+    /// Runs in firmware ID order and stops at the first failure, retaining completed writes.
+    pub fn sync_all_lockfiles(&self, options: Options<'_>) -> Result<RunReport> {
+        let stages = cargo_workflow::lock_stages(&self.context.root, &self.context.registry)?;
+        process::run(stages, options.output, options.progress, None)
+    }
+
     /// Builds the requested firmware and reports the executables confirmed by Cargo.
     ///
     /// A batch rejects conflicting final image paths before running any Cargo builds.

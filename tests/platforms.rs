@@ -779,6 +779,108 @@ fn lock_select_retains_the_saved_firmware_when_sync_fails() {
 }
 
 #[test]
+fn lock_all_groups_identical_invocations_and_uses_each_working_directory() {
+    let fixture = Project::new("lock-all");
+    fixture.config(
+        "",
+        "working-dir = \"../workspace/led-demo\"",
+        "working-dir = \"../workspace/buzzer-demo\"",
+    );
+    let configuration = fixture.project.join("polyfw.toml");
+    let source = fs::read_to_string(&configuration).unwrap();
+    fs::write(
+        configuration,
+        format!(
+            "{source}\n[firmwares.buzzer-alias]\nplatform = \"demo-board\"\npackage = \"buzzer-demo\"\n\
+             working-dir = \"../workspace/buzzer-demo/../buzzer-demo\"\n"
+        ),
+    )
+    .unwrap();
+    let workspace_lockfile = fixture.workspace.join("Cargo.lock");
+    fs::remove_file(&workspace_lockfile).unwrap();
+    let mut lockfiles = Vec::new();
+    for firmware in ["led-demo", "buzzer-demo"] {
+        let member = fixture.workspace.join(firmware);
+        fs::create_dir(member.join(".cargo")).unwrap();
+        fs::create_dir(member.join("locks")).unwrap();
+        fs::write(
+            member.join(".cargo/config.toml"),
+            "[resolver]\nlockfile-path = \"locks/Cargo.lock\"\n",
+        )
+        .unwrap();
+        lockfiles.push(member.join("locks/Cargo.lock"));
+    }
+    let state = fixture.project.join(".polyfw-state/selected");
+    fs::create_dir(state.parent().unwrap()).unwrap();
+    fs::write(&state, "invalid saved state").unwrap();
+
+    let output = succeed(
+        fixture
+            .command(&["lock", "--all-firmwares"])
+            .output()
+            .unwrap(),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stages: Vec<_> = stderr
+        .lines()
+        .filter(|line| line.contains("sync lockfile"))
+        .collect();
+    assert_eq!(stages.len(), 2, "{stderr}");
+    assert!(stages[0].contains("buzzer-alias"), "{stderr}");
+    assert!(stages[0].contains("buzzer-demo"), "{stderr}");
+    assert!(stages[1].contains("led-demo"), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(lockfiles.iter().all(|lockfile| lockfile.is_file()));
+    assert!(!workspace_lockfile.exists());
+    assert_eq!(fs::read_to_string(state).unwrap(), "invalid saved state");
+}
+
+#[test]
+fn lock_all_keeps_earlier_writes_and_stops_at_the_first_failure() {
+    let fixture = Project::new("lock-all-failure");
+    fixture.split_workspaces();
+    fixture.config("", "", "working-dir = \"../buzzer-workspace\"");
+    let configuration = fixture.project.join("polyfw.toml");
+    let source = fs::read_to_string(&configuration).unwrap();
+    fs::write(
+        configuration,
+        format!(
+            "{source}\n[firmwares.skipped-buzzer]\nplatform = \"demo-board\"\npackage = \"buzzer-demo\"\n\
+             working-dir = \"../buzzer-workspace\"\ntarget-dir = \"../skipped-target\"\n"
+        ),
+    )
+    .unwrap();
+    let working_lockfile = fixture.root.join("buzzer-workspace/Cargo.lock");
+    let failing_lockfile = fixture.workspace.join("Cargo.lock");
+    fs::remove_file(&working_lockfile).unwrap();
+    fs::remove_file(&failing_lockfile).unwrap();
+    let manifest = fixture.workspace.join("led-demo/Cargo.toml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        manifest,
+        format!("{source}\n[dependencies]\nunavailable = {{ path = \"../unavailable\" }}\n"),
+    )
+    .unwrap();
+
+    let output = fixture.command(&["lock", "-a"]).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("[1/3]"), "{stderr}");
+    assert!(stderr.contains("[2/3]"), "{stderr}");
+    assert!(stderr.contains("unavailable"), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "Cargo working directory {}",
+            fixture.workspace.display()
+        )),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("skipped-buzzer"), "{stderr}");
+    assert!(working_lockfile.is_file());
+    assert!(!failing_lockfile.exists());
+}
+
+#[test]
 fn platform_condition_metadata_keeps_the_configured_lockfile_unchanged() {
     let fixture = Project::new("configured-lockfile");
     let manifest = fixture.workspace.join("led-demo/Cargo.toml");

@@ -24,7 +24,7 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `lint` | Run MCU and host Clippy, denying warnings | |
 | `test` | Run host tests and doctests | `t` |
 | `verify` | Check formatting, run Clippy, then run host tests | `v` |
-| `lock` | Synchronize the Cargo lockfile for one workspace | |
+| `lock` | Synchronize Cargo lockfiles | |
 | `clean` | Remove firmware artifacts | |
 | `schema` | Print or write the project configuration's JSON Schema | |
 
@@ -188,7 +188,7 @@ Opening a project validates the whole `polyfw.toml`. Cargo validation follows th
 | --- | --- |
 | Single-firmware `build`, `fmt`, `lint`, `test`, `verify`, and `info --firmware` | The selected firmware and the dependencies the command needs |
 | Single-firmware `clean` | Registrations with the selected `package` value, to report which share output directories |
-| `lock` | The selected firmware's working directory, or the explicit `--working-dir` |
+| `lock` | The selected firmwares' Cargo contexts, or the explicit `--working-dir` |
 | `info` overview and `--all-firmwares` | All registered firmwares |
 | `run`, `flash`, `attach`, and any selection save that generates a debug configuration | All registered firmwares, to check for [shared image paths](#flash-and-monitor) |
 | Standalone `select` with editor generation disabled, `select --clear`, and `reset` without a managed editor save | Configuration only |
@@ -198,26 +198,34 @@ the [configured local dependency scope](configuration.md#select-local-dependenci
 
 ## Synchronize a Cargo lockfile
 
-Use `plfw lock` to create or synchronize the lockfile for one Cargo workspace. Cargo runs
-`metadata --format-version 1` from the chosen working directory with its effective toolchain
-and configuration. This resolves dependencies without compiling and reuses compatible locked
-versions. Review the resulting lockfile and commit it with the manifest changes that require it.
+Use `plfw lock` to create or synchronize Cargo lockfiles. Cargo runs `metadata --format-version 1`
+from each chosen working directory with its effective toolchain and configuration. This resolves
+dependencies without compiling and reuses compatible locked versions. Review the resulting lockfiles
+and commit them with the manifest changes that require them.
 Use `cargo update` in the owning workspace to change already locked dependency versions.
 
 ```sh
 plfw lock
 plfw lock led-demo
 plfw lock -s led-demo
+plfw lock --all-firmwares
 plfw lock --working-dir ../shared
 ```
 
 `lock` uses the saved firmware or opens the picker when no firmware is saved. A named firmware
-directly selects its working directory for this invocation. `-s` / `--select` follows the
+directly selects its working directory and bypasses saved selection. `-s` / `--select` follows the
 [selection save rules](#save-a-firmware-and-profile), saving the named firmware or a fresh picker
 choice before running Cargo. A successful save is retained if synchronization fails.
 
+`--all-firmwares` (`-a`) uses all registered firmwares and bypasses saved selection. Registrations
+with the same canonical working directory, target and Cargo output directory overrides share an
+invocation. The first firmware ID in each group determines its order. The batch stops at the first
+failure and keeps lockfiles already written. Use `plfw verify --all-firmwares` to validate the result
+after synchronization. The batch option conflicts with a firmware ID and `--select`.
+
 `--working-dir` runs independently of `polyfw.toml` and `--project-root`. Relative directories
-start at the caller's working directory. The option conflicts with a firmware ID and `--select`.
+start at the caller's working directory. The option conflicts with a firmware ID, `--select` and
+`--all-firmwares`.
 
 Builds, Clippy, tests and package cleaning pass `--locked`. Formatting and firmware details also
 require a current lockfile when they read a complete dependency graph. The `info` overview,

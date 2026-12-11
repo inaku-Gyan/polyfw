@@ -94,11 +94,11 @@ commands preserve the resolved working-dir; a discovered workspace root does not
 Cargo/rustup search that directory's physical ancestry. Workspace membership still owns the
 lockfile and manifest profiles, including for members located outside the workspace tree.
 
-The library exposes lockfile synchronization on `Project` for a selected firmware and as a free
-function for an explicit Cargo working directory. Both use Cargo metadata's ordinary dependency
-resolution and discard its JSON output. The firmware form reuses the registry's directory
-inheritance and the selection save contract. See [lockfile usage](usage.md#synchronize-a-cargo-lockfile)
-for the user-facing policy. Cargo failures carry the invocation directory and known owning
+The library exposes lockfile synchronization on `Project` for one firmware or all registered
+firmwares and as a free function for an explicit Cargo working directory. All forms use Cargo
+metadata's ordinary dependency resolution and discard its JSON output. The firmware forms reuse the
+registry's directory inheritance to plan stages. See [lockfile usage](usage.md#synchronize-a-cargo-lockfile)
+for selection and batch behavior. Cargo failures carry the invocation directory and known owning
 workspace, so the CLI can suggest a repair without interpreting Cargo's diagnostics.
 
 Raw Platform/Firmware declarations remain separate from each Firmware's resolved CargoContext.
