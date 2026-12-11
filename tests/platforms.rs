@@ -671,6 +671,118 @@ fn launch_paths_round_trip_literal_backslashes_in_linux_directories() {
 }
 
 #[test]
+fn package_clean_requires_a_lockfile_that_lock_can_create_from_a_workspace_member() {
+    let fixture = Project::new("missing-lock");
+    fixture.config("", "working-dir = \"../workspace/led-demo\"", "");
+    let member = fixture.workspace.join("led-demo");
+    let lockfile = fixture.workspace.join("Cargo.lock");
+    fs::remove_file(&lockfile).unwrap();
+
+    assert!(fixture.info()["firmwares"]["led-demo"].is_object());
+    succeed(
+        fixture
+            .command(&["clean", "--all-firmwares"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!lockfile.exists());
+
+    for action in ["clean", "build"] {
+        let output = fixture.command(&[action, "led-demo"]).output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for expected in [
+            format!("Cargo working directory {}", member.display()),
+            format!("Cargo workspace {}", fixture.workspace.display()),
+            format!("plfw lock --working-dir '{}'", member.display()),
+        ] {
+            assert!(stderr.contains(&expected), "{stderr}");
+        }
+        assert!(!lockfile.exists());
+    }
+
+    let state = fixture.project.join(".polyfw-state/selected");
+    fs::create_dir(state.parent().unwrap()).unwrap();
+    fs::write(&state, "invalid saved state").unwrap();
+    fs::write(
+        member.join("src/main.rs"),
+        "compile_error!(\"lock must not compile\");\n",
+    )
+    .unwrap();
+    let output = succeed(fixture.command(&["lock", "led-demo"]).output().unwrap());
+    assert!(output.stdout.is_empty());
+    assert!(lockfile.is_file());
+    assert_eq!(fs::read_to_string(&state).unwrap(), "invalid saved state");
+    fs::remove_file(state).unwrap();
+
+    let previous = fs::read(&lockfile).unwrap();
+    let manifest = member.join("Cargo.toml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(manifest, source.replace("0.1.0", "0.1.1")).unwrap();
+    succeed(fixture.command(&["lock", "led-demo"]).output().unwrap());
+    assert_ne!(fs::read(lockfile).unwrap(), previous);
+    succeed(fixture.command(&["clean", "led-demo"]).output().unwrap());
+}
+
+#[test]
+fn lock_select_retains_the_saved_firmware_when_sync_fails() {
+    let fixture = Project::new("lock-select");
+    fixture.split_workspaces();
+    fixture.config("", "", "working-dir = \"../buzzer-workspace\"");
+    let buzzer = fixture.root.join("buzzer-workspace");
+    let manifest = buzzer.join("Cargo.toml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!("{source}\n[dependencies]\nmissing = {{ path = \"../unavailable\" }}\n"),
+    )
+    .unwrap();
+    let output = fixture
+        .command(&["lock", "-s", "buzzer-demo"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unavailable"), "{stderr}");
+    assert!(stderr.contains("sync lockfile"), "{stderr}");
+    let state = fixture.project.join(".polyfw-state/selected");
+    let saved = fs::read_to_string(&state).unwrap();
+    assert_eq!(saved, "firmware = \"buzzer-demo\"\n");
+    let launch = fs::read_to_string(fixture.project.join(".vscode/launch.json")).unwrap();
+    assert!(launch.contains("Launch buzzer-demo"), "{launch}");
+
+    fs::write(manifest, source).unwrap();
+    let lockfile = buzzer.join("Cargo.lock");
+    fs::remove_file(&lockfile).unwrap();
+    succeed(fixture.command(&["lock"]).output().unwrap());
+    assert!(lockfile.is_file());
+    assert_eq!(fs::read_to_string(state).unwrap(), saved);
+}
+
+#[test]
+fn platform_condition_metadata_keeps_the_configured_lockfile_unchanged() {
+    let fixture = Project::new("configured-lockfile");
+    let manifest = fixture.workspace.join("led-demo/Cargo.toml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!("{source}\n[target.'cfg(all())'.dependencies]\nbuzzer-demo = {{ path = \"../buzzer-demo\" }}\n"),
+    ).unwrap();
+    let lock_dir = fixture.workspace.join("locks");
+    fs::create_dir(&lock_dir).unwrap();
+    let lockfile = lock_dir.join("Cargo.lock");
+    fs::write(
+        fixture.workspace.join(".cargo/config.toml"),
+        "[resolver]\nlockfile-path = \"locks/Cargo.lock\"\n",
+    )
+    .unwrap();
+    succeed(fixture.command(&["lock", "led-demo"]).output().unwrap());
+    let locked = fs::read(&lockfile).unwrap();
+    succeed(fixture.command(&["fmt", "led-demo"]).output().unwrap());
+    assert_eq!(fs::read(lockfile).unwrap(), locked);
+}
+
+#[test]
 fn omitted_working_directories_use_the_configuration_directory_and_allow_firmware_overrides() {
     let fixture = Project::new("working-defaults");
     let source = fs::read_to_string(fixture.project.join("polyfw.toml")).unwrap();

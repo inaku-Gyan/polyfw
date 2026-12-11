@@ -35,7 +35,7 @@ mod test_cargo_env;
 
 pub use cargo::workflow::Check;
 pub use config::{configuration_schema, write_configuration_schema};
-pub use error::{Error, ErrorKind, Result};
+pub use error::{CargoFailure, Error, ErrorKind, Result};
 pub use process::{
     CleanScope, OutputMode, ProgressEvent, RunReport, Stage, StageKind, StageOutput, StageTarget,
 };
@@ -43,7 +43,7 @@ pub use profile::Profile;
 pub use project::{
     Artifact, BuildReport, ClearReport, DependencyInfo, FirmwareChoice, FirmwareInfo,
     FirmwareSummary, FirmwareTarget, InfoQuery, InitReport, Options, PickRequest, PlatformInfo,
-    Project, ProjectInfo, Removal, SavedSelection, initialize,
+    Project, ProjectInfo, Removal, SavedSelection, initialize, sync_lockfile,
 };
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;

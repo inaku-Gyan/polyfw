@@ -73,7 +73,7 @@ fn cargo_commands_use_each_workspaces_pin_instead_of_the_tools_inherited_toolcha
     let root = std::env::temp_dir()
         .canonicalize()
         .unwrap()
-        .join(format!("polyfw-toolchains-{}", std::process::id()));
+        .join(format!("polyfw toolchains-{}", std::process::id()));
     let firmware = root.join("firmware");
     let common = root.join("common");
     let toolchain = Command::new("rustup")
@@ -135,26 +135,58 @@ fn cargo_commands_use_each_workspaces_pin_instead_of_the_tools_inherited_toolcha
              package = \"firmware\"\n",
     )
     .unwrap();
-    for project in [&firmware, &common] {
-        succeeded(
-            &support::workspace_cargo(project)
-                .args(["generate-lockfile", "--offline"])
-                .output()
-                .unwrap(),
-        );
-    }
+    succeeded(
+        &support::workspace_cargo(&firmware)
+            .args(["generate-lockfile", "--offline"])
+            .output()
+            .unwrap(),
+    );
+    let command = |directory: &Path| {
+        let mut command = support::plfw();
+        command
+            .current_dir(directory)
+            .env("RUSTUP_TOOLCHAIN", "polyfw-test-unavailable")
+            .env("RUSTC", "rustc")
+            .env("RUSTUP_AUTO_INSTALL", "0")
+            .env("CARGO_NET_OFFLINE", "true");
+        command
+    };
+
+    let failure = command(&root)
+        .arg("--project-root")
+        .arg(&firmware)
+        .args(["verify", "firmware"])
+        .output()
+        .unwrap();
+    assert!(!failure.status.success());
+    let stderr = String::from_utf8_lossy(&failure.stderr);
+    assert!(stderr.contains("cargo metadata failed"), "{stderr}");
+    assert!(
+        stderr.contains(&format!("plfw lock --working-dir '{}'", common.display())),
+        "{stderr}"
+    );
+    assert!(!common.join("Cargo.lock").exists());
+
+    let output = command(&root)
+        .args([
+            "lock",
+            "--working-dir",
+            "common",
+            "--project-root",
+            "missing",
+        ])
+        .output()
+        .unwrap();
+    succeeded(&output);
+    assert!(output.stdout.is_empty());
+    assert!(common.join("Cargo.lock").is_file());
 
     for action in ["verify", "build"] {
         succeeded(
-            &support::plfw()
-                .current_dir(&common)
+            &command(&common)
                 .arg("--project-root")
                 .arg(&firmware)
                 .args([action, "firmware"])
-                .env("RUSTUP_TOOLCHAIN", "polyfw-test-unavailable")
-                .env("RUSTC", "rustc")
-                .env("RUSTUP_AUTO_INSTALL", "0")
-                .env("CARGO_NET_OFFLINE", "true")
                 .output()
                 .unwrap(),
         );

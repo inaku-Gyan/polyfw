@@ -14,6 +14,7 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `init` | Create a configuration template for an existing firmware project | |
 | `info` | Inspect firmwares, saved selection and existing firmware images | `i` |
 | `select` | Save or clear a firmware and optional profile | `s` |
+| `lock` | Synchronize the Cargo lockfile for one workspace | |
 | `build` | Build firmware | `b` |
 | `run` | Flash and verify an existing image, then monitor | |
 | `flash` | Flash and verify an existing image, reset and exit | `f`, `download`, `d` |
@@ -187,12 +188,43 @@ Opening a project validates the whole `polyfw.toml`. Cargo validation follows th
 | --- | --- |
 | Single-firmware `build`, `fmt`, `lint`, `test`, `verify`, and `info --firmware` | The selected firmware and the dependencies the command needs |
 | Single-firmware `clean` | Registrations with the selected `package` value, to report which share output directories |
+| `lock` | The selected firmware's working directory, or the explicit `--working-dir` |
 | `info` overview and `--all-firmwares` | All registered firmwares |
 | `run`, `flash`, `attach`, and any selection save that generates a debug configuration | All registered firmwares, to check for [shared image paths](#flash-and-monitor) |
 | Standalone `select` with editor generation disabled, `select --clear`, and `reset` without a managed editor save | Configuration only |
 
 Cargo may load other members of the selected workspace. Checks and firmware details also follow
 the [configured local dependency scope](configuration.md#select-local-dependencies-for-checks).
+
+## Synchronize a Cargo lockfile
+
+Use `plfw lock` to create or synchronize the lockfile for one Cargo workspace. Cargo runs
+`metadata --format-version 1` from the chosen working directory with its effective toolchain
+and configuration. This resolves dependencies without compiling and reuses compatible locked
+versions. Review the resulting lockfile and commit it with the manifest changes that require it.
+Use `cargo update` in the owning workspace to change already locked dependency versions.
+
+```sh
+plfw lock
+plfw lock led-demo
+plfw lock -s led-demo
+plfw lock --working-dir ../shared
+```
+
+`lock` uses the saved firmware or opens the picker when no firmware is saved. A named firmware
+directly selects its working directory for this invocation. `-s` / `--select` follows the
+[selection save rules](#save-a-firmware-and-profile), saving the named firmware or a fresh picker
+choice before running Cargo. A successful save is retained if synchronization fails.
+
+`--working-dir` runs independently of `polyfw.toml` and `--project-root`. Relative directories
+start at the caller's working directory. The option conflicts with a firmware ID and `--select`.
+
+Builds, Clippy, tests and package cleaning pass `--locked`. Formatting and firmware details also
+require a current lockfile when they read a complete dependency graph. The `info` overview,
+selection, existing-image commands and full `clean --all-firmwares` can run with a missing or stale
+lockfile. If Cargo reports that a lockfile is missing or needs updating, use the
+`plfw lock --working-dir` command in the error. For multi-workspace checks, that directory can
+belong to a local dependency.
 
 ## Build, check and clean
 
@@ -379,6 +411,6 @@ colors and Unicode marks. `--color always` and `--color never` override automati
 | ELF missing | Run the reported build command for that firmware and profile |
 | Host lint/test tries to compile hardware code | Configure the package's [test targets and host compilation](configuration.md#prepare-the-cargo-project) |
 | A local dependency is missing from checks | Inspect `info --firmware led-demo` and canonical directory-glob matching |
-| `--locked` fails | Update and commit the owning workspace's lockfile with Cargo |
+| `--locked` fails | [Synchronize](#synchronize-a-cargo-lockfile) the owning workspace's lockfile using the reported Cargo working directory |
 | Probe missing or ambiguous | Check `plfw probes`, host permissions and the explicit `--probe` selector |
 | VS Code changes disappear | Disable launch generation before maintaining that file yourself |

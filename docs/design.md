@@ -94,6 +94,13 @@ commands preserve the resolved working-dir; a discovered workspace root does not
 Cargo/rustup search that directory's physical ancestry. Workspace membership still owns the
 lockfile and manifest profiles, including for members located outside the workspace tree.
 
+The library exposes lockfile synchronization on `Project` for a selected firmware and as a free
+function for an explicit Cargo working directory. Both use Cargo metadata's ordinary dependency
+resolution and discard its JSON output. The firmware form reuses the registry's directory
+inheritance and the selection save contract. See [lockfile usage](usage.md#synchronize-a-cargo-lockfile)
+for the user-facing policy. Cargo failures carry the invocation directory and known owning
+workspace, so the CLI can suggest a repair without interpreting Cargo's diagnostics.
+
 Raw Platform/Firmware declarations remain separate from each Firmware's resolved CargoContext.
 The latter records invocation cwd, discovered owner, resolved artifact target, effective final
 and optional intermediate directories, and explicit directory overrides. Omitted output overrides
@@ -128,7 +135,8 @@ Canonical manifests identify packages, keeping identical package names in differ
 Cargo evaluates named targets and `cfg(...)` conditions for the firmware target and
 `host-tuple` from the command's working directory. The planner uses a temporary metadata
 workspace with one path dependency per condition so that Cargo can evaluate each condition
-independently.
+independently. Its lockfile stays in the probe directory even when the consuming project overrides
+its normal lockfile location.
 
 The metadata cache retains the Cargo execution context. To discover an external
 dependency's owner, run `cargo locate-project --workspace` from the working directory that supplied

@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 use crate::BoxError;
 use crate::process::StageOutput;
@@ -29,6 +30,49 @@ pub enum ErrorKind {
     ProcessFailed,
 }
 
+/// Execution context for a Cargo command that exited unsuccessfully.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct CargoFailure {
+    /// The directory from which Cargo ran.
+    pub working_dir: PathBuf,
+    /// The owning workspace when it was resolved before running the command.
+    pub workspace: Option<PathBuf>,
+    /// Whether the invocation required an existing, current lockfile.
+    pub locked: bool,
+    message: String,
+}
+
+impl CargoFailure {
+    pub(crate) fn new(working_dir: &Path, workspace: &Path, locked: bool, message: String) -> Self {
+        Self {
+            working_dir: working_dir.to_path_buf(),
+            workspace: (!workspace.as_os_str().is_empty()).then(|| workspace.to_path_buf()),
+            locked,
+            message,
+        }
+    }
+}
+
+impl fmt::Display for CargoFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}\n    Cargo working directory {}",
+            self.message,
+            self.working_dir.display()
+        )?;
+        if let Some(workspace) = &self.workspace
+            && *workspace != self.working_dir
+        {
+            write!(formatter, "\n    Cargo workspace {}", workspace.display())?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for CargoFailure {}
+
 /// A library failure with an error category and its underlying cause.
 #[derive(Debug)]
 pub struct Error {
@@ -49,6 +93,11 @@ impl Error {
         self.stage.as_deref()
     }
 
+    /// Returns the command's Cargo execution context, including for metadata failures.
+    pub fn cargo_failure(&self) -> Option<&CargoFailure> {
+        self.source.downcast_ref()
+    }
+
     pub(crate) fn new(kind: ErrorKind, source: impl Into<BoxError>) -> Self {
         Self {
             kind,
@@ -67,12 +116,21 @@ impl Error {
         }
     }
 
-    pub(crate) fn process_failed(stage: StageOutput) -> Self {
-        Self::new(
-            ErrorKind::ProcessFailed,
-            format!("{} failed with {}", stage.command, stage.status),
-        )
-        .with_stage(stage)
+    pub(crate) fn process_failed(
+        stage: StageOutput,
+        working_dir: Option<&Path>,
+        workspace: &Path,
+        locked: bool,
+    ) -> Self {
+        let message = format!("{} failed with {}", stage.command, stage.status);
+        let error = match working_dir {
+            Some(directory) => Self::new(
+                ErrorKind::ProcessFailed,
+                CargoFailure::new(directory, workspace, locked, message),
+            ),
+            None => Self::new(ErrorKind::ProcessFailed, message),
+        };
+        error.with_stage(stage)
     }
 
     pub(crate) fn with_stage(mut self, stage: StageOutput) -> Self {

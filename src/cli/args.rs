@@ -24,7 +24,7 @@ use polyfw::Profile;
   Pass FIRMWARE for one invocation, or omit it to use the saved firmware and profile.
   If no firmware is saved, choose interactively; invalid saved state is an error.
   Use select or --select to save a firmware. Saving keeps only an explicit profile.
-  Build/check/clean commands accept --all-firmwares; hardware commands use one firmware.
+  Build/check/clean commands accept --all-firmwares. Hardware commands use one firmware.
   Pickers require a terminal. Use FIRMWARE or --all-firmwares in scripts.
   run, flash and attach use an existing image: run build after changing firmware source.
 
@@ -53,8 +53,8 @@ pub(crate) struct Cli {
     /// Relative paths start at the caller's working directory. Otherwise, search
     /// that directory and its ancestors for the nearest polyfw.toml. An invalid
     /// selected project is an error. For init, use this existing directory or the
-    /// current directory without searching ancestors. Help, version, schema and
-    /// probes ignore this option.
+    /// current directory without searching ancestors. Help, version, schema, probes
+    /// and lock --working-dir ignore this option.
     #[arg(
         long,
         value_name = "DIR",
@@ -306,6 +306,29 @@ pub(crate) enum Task {
         profile: ProfileArgs,
     },
 
+    /// Synchronize the lockfile for one Cargo workspace.
+    ///
+    /// Cargo resolves dependencies from the selected working directory and reuses
+    /// compatible locked versions without compiling. Review the lockfile after syncing.
+    #[command(
+        verbatim_doc_comment,
+        after_long_help = "Examples
+  plfw lock
+  plfw lock led-demo
+  plfw lock -s led-demo
+  plfw lock --working-dir ../shared"
+    )]
+    Lock {
+        /// Firmware ID to use. Omit it to use the saved firmware or open the picker.
+        firmware: Option<String>,
+        /// Save FIRMWARE before syncing, or always open the picker and save its choice.
+        #[arg(short, long)]
+        select: bool,
+        /// Run Cargo from DIR without loading a polyfw project. Relative paths start at the caller.
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["firmware", "select"])]
+        working_dir: Option<PathBuf>,
+    },
+
     /// Build the selected firmware or every registered firmware with Cargo.
     ///
     /// Build each firmware from its resolved working directory with --locked and the
@@ -466,8 +489,8 @@ pub(crate) enum Task {
 
     /// Clean a firmware package or the registered Cargo output directories.
     ///
-    /// One firmware uses Cargo package cleaning for its target and the host target, with
-    /// Cargo's default profile rules. --all-firmwares performs full cleaning per directory
+    /// One firmware uses Cargo package cleaning with --locked for its target and the host
+    /// target, with Cargo's default profile rules. --all-firmwares performs full cleaning per directory
     /// context, including dependencies and outputs from unregistered/manual Cargo builds
     /// that share those directories. The notice lists registered firmware sharing them.
     #[command(
@@ -499,6 +522,7 @@ impl Task {
             | Self::Flash { profile, .. }
             | Self::Attach { profile, .. } => profile.explicit(),
             Self::Init
+            | Self::Lock { .. }
             | Self::Schema { .. }
             | Self::Info { .. }
             | Self::Clean(_)
@@ -518,6 +542,13 @@ impl Task {
             | Self::Info { .. }
             | Self::Select { .. }
             | Self::Probes => None,
+            Self::Lock {
+                firmware, select, ..
+            } => Some(FirmwareArgs {
+                firmware: firmware.clone(),
+                select: *select,
+                all_firmwares: false,
+            }),
             Self::Clean(firmwares)
             | Self::Build { firmwares, .. }
             | Self::Fmt(firmwares)
@@ -682,7 +713,7 @@ mod tests {
 
     #[test]
     fn firmware_commands_accept_select_with_or_without_a_firmware() {
-        for command in ["build", "clean", "fmt", "lint", "test", "verify"] {
+        for command in ["build", "clean", "fmt", "lint", "test", "verify", "lock"] {
             for flag in ["-s", "--select"] {
                 let cli = Cli::try_parse_from(["plfw", command, flag, "sentry-chassis"])
                     .expect("select with a firmware must parse");
@@ -696,6 +727,25 @@ mod tests {
                 assert!(firmwares.select);
                 assert!(firmwares.firmware.is_none());
             }
+        }
+    }
+
+    #[test]
+    fn lock_accepts_a_working_directory_or_a_single_firmware_choice() {
+        let cli =
+            Cli::try_parse_from(["plfw", "lock", "--working-dir", "shared workspace"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Task::Lock { working_dir: Some(directory), .. })
+                if directory.as_os_str() == "shared workspace"
+        ));
+        for argument in ["led-demo", "-s", "--select"] {
+            let error = Cli::try_parse_from(["plfw", "lock", "--working-dir", "shared", argument])
+                .unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
+        for flag in ["--all-firmwares", "--release"] {
+            assert!(Cli::try_parse_from(["plfw", "lock", flag]).is_err());
         }
     }
 
@@ -764,6 +814,7 @@ mod tests {
                 | Task::Schema { .. }
                 | Task::Info { .. }
                 | Task::Select { .. }
+                | Task::Lock { .. }
                 | Task::Clean(_)
                 | Task::Build { .. }
                 | Task::Probes
@@ -839,6 +890,7 @@ mod tests {
             | Task::Schema { .. }
             | Task::Info { .. }
             | Task::Select { .. }
+            | Task::Lock { .. }
             | Task::Clean(_)
             | Task::Build { .. }
             | Task::Probes

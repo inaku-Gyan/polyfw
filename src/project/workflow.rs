@@ -1,11 +1,75 @@
-use crate::cargo::{model::Selection, workflow as cargo_workflow};
-use crate::{Check, Profile, Result, RunReport, process};
+use std::path::Path;
+
+use crate::cargo::{
+    context::configured_cargo,
+    model::{CargoContext, Selection},
+    workflow as cargo_workflow,
+};
+use crate::{Check, Error, ErrorKind, Profile, Result, RunReport, process};
 
 use super::{
-    Artifact, BuildReport, CargoScope, Context, FirmwareTarget, Options, Project, artifact,
+    Artifact, BuildReport, CargoScope, Context, FirmwareChoice, FirmwareTarget, Options, Project,
+    artifact,
 };
 
+/// Synchronizes the lockfile Cargo uses from an explicit working directory.
+///
+/// Cargo resolves dependencies without compiling them and reuses compatible locked versions.
+/// Relative directories are resolved from the caller's current directory.
+pub fn sync_lockfile(working_dir: impl AsRef<Path>, options: Options<'_>) -> Result<RunReport> {
+    let path = working_dir.as_ref();
+    let working_dir = path.canonicalize().map_err(|error| {
+        Error::context(
+            ErrorKind::Cargo,
+            format!("invalid Cargo working directory {}", path.display()),
+            error,
+        )
+    })?;
+    if !working_dir.is_dir() {
+        return Err(Error::new(
+            ErrorKind::Cargo,
+            format!(
+                "Cargo working directory {} is not a directory",
+                working_dir.display()
+            ),
+        ));
+    }
+    let cargo = CargoContext {
+        working_dir,
+        ..CargoContext::default()
+    };
+    cargo_workflow::sync_lockfile(&cargo, None, Vec::new(), options.output, options.progress)
+}
+
 impl Project {
+    /// Synchronizes the lockfile using the selected firmware's Cargo context.
+    ///
+    /// Cargo resolves the owning workspace without compiling. A requested selection save
+    /// completes before synchronization starts and is retained if Cargo subsequently fails.
+    pub fn sync_lockfile(
+        &self,
+        choice: FirmwareChoice<'_>,
+        mut options: Options<'_>,
+    ) -> Result<RunReport> {
+        let chosen = self
+            .context
+            .choose_firmware(choice, None, options.picker.as_deref_mut())?;
+        let firmware = &self.context.registry.firmwares[&chosen.id];
+        let platform = &self.context.registry.platforms[&firmware.platform];
+        let cargo = configured_cargo(&self.context.root, &chosen.id, firmware, platform)
+            .map_err(|error| Error::new(ErrorKind::Cargo, error))?;
+        if chosen.save {
+            self.save_firmware(&chosen.id, None, &mut options)?;
+        }
+        cargo_workflow::sync_lockfile(
+            &cargo,
+            Some(&platform.target),
+            vec![chosen.id],
+            options.output,
+            options.progress,
+        )
+    }
+
     /// Builds the requested firmware and reports the executables confirmed by Cargo.
     ///
     /// A batch rejects conflicting final image paths before running any Cargo builds.
@@ -108,7 +172,8 @@ mod tests {
     use std::process::Command;
 
     use super::*;
-    use crate::cargo::model::{CargoContext, FirmwareCargo, ResolvedBin};
+    use crate::OutputMode;
+    use crate::cargo::model::{FirmwareCargo, ResolvedBin};
     use crate::cargo::runner;
     use crate::cargo::scope::{self, PackageScope, WorkspaceScope};
     use crate::cargo::workflow::{
@@ -118,7 +183,6 @@ mod tests {
     use crate::config::version::CLI_VERSION;
     use crate::process::Invocation;
     use crate::project::vscode;
-    use crate::{FirmwareChoice, OutputMode};
 
     fn scopes(context: &Context, selections: &[Selection]) -> Vec<WorkspaceScope> {
         scope::resolve(
@@ -682,7 +746,8 @@ mod tests {
                 OsStr::new("--target"),
                 OsStr::new("thumbv7em-none-eabihf"),
                 OsStr::new("--target"),
-                OsStr::new("host-tuple")
+                OsStr::new("host-tuple"),
+                OsStr::new("--locked"),
             ]
         );
         assert_eq!(command.get_current_dir(), Some(workspace.as_path()));

@@ -103,8 +103,8 @@ rustup target add thumbv7em-none-eabihf
 ```
 
 Use the consuming project's Rust pin. polyfw's own development compiler is independent of it.
-If a workspace has no lockfile, run `cargo generate-lockfile` there and commit the result.
-Keep a lockfile for every workspace used by the checks; build, lint and test use `--locked`.
+Keep a current lockfile for every workspace used by the checks. See
+[synchronizing a Cargo lockfile](usage.md#synchronize-a-cargo-lockfile) to generate or update it.
 
 ## Configure the firmware target
 

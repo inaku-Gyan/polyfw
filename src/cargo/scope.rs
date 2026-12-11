@@ -118,8 +118,10 @@ impl Resolver {
     }
 
     fn metadata(&mut self, workspace: &Path) -> Result<Rc<WorkspaceMetadata>> {
+        let workspace = canonical(workspace)?;
         let cargo = CargoContext {
-            working_dir: canonical(workspace)?,
+            working_dir: workspace.clone(),
+            workspace,
             ..CargoContext::default()
         };
         self.metadata_for(&cargo, None)

@@ -1,5 +1,5 @@
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ pub enum OutputMode {
 #[non_exhaustive]
 pub enum StageKind {
     Build,
+    Lock,
     Clean,
     Format,
     FormatCheck,
@@ -43,11 +44,13 @@ pub struct Stage<'a> {
     pub total: usize,
     pub kind: StageKind,
     pub target: Option<StageTarget>,
-    /// Firmware IDs for build and clean, package names for other stages.
+    /// Firmware IDs for build, lock and clean, package names for checks.
     pub subjects: &'a [String],
     pub profile: Option<&'a Profile>,
     /// The rendered command line for display.
     pub command: &'a str,
+    /// The directory from which Cargo runs.
+    pub working_dir: Option<&'a Path>,
 }
 
 /// The directories and registered firmware affected by a Cargo clean stage.
@@ -98,6 +101,7 @@ pub(crate) struct Invocation {
     pub(crate) profile: Option<Profile>,
     pub(crate) clean: Option<CleanScope>,
     pub(crate) command: Command,
+    workspace: PathBuf,
 }
 
 impl Invocation {
@@ -106,6 +110,7 @@ impl Invocation {
         target: Option<StageTarget>,
         subjects: Vec<String>,
         command: Command,
+        workspace: &Path,
     ) -> Self {
         Self {
             kind,
@@ -114,6 +119,7 @@ impl Invocation {
             profile: None,
             clean: None,
             command,
+            workspace: workspace.to_path_buf(),
         }
     }
 }
@@ -138,6 +144,7 @@ pub(crate) fn run(
     let mut stages = Vec::with_capacity(total);
     for (index, mut invocation) in invocations.into_iter().enumerate() {
         let rendered = render_command(&invocation.command);
+        let working_dir = invocation.command.get_current_dir().map(Path::to_path_buf);
         let stage = Stage {
             index: index + 1,
             total,
@@ -146,6 +153,7 @@ pub(crate) fn run(
             subjects: &invocation.subjects,
             profile: invocation.profile.as_ref(),
             command: &rendered,
+            working_dir: working_dir.as_deref(),
         };
         if let Some(observer) = progress.as_deref_mut() {
             if let Some(clean) = &invocation.clean {
@@ -195,7 +203,17 @@ pub(crate) fn run(
                     Ok(())
                 };
                 if !status.success() {
-                    return Err(Error::process_failed(output));
+                    let locked = invocation
+                        .command
+                        .get_args()
+                        .take_while(|arg| *arg != "--")
+                        .any(|arg| arg == "--locked");
+                    return Err(Error::process_failed(
+                        output,
+                        stage.working_dir,
+                        &invocation.workspace,
+                        locked,
+                    ));
                 }
                 match inspection.and(forwarding) {
                     Ok(()) => Ok(output),
@@ -227,7 +245,8 @@ mod tests {
             std::env::temp_dir().join(format!("polyfw-missing-command-{}", std::process::id()));
         for mode in [OutputMode::Capture, OutputMode::Inherit] {
             let command = Command::new(&missing);
-            let invocation = Invocation::new(StageKind::Build, None, vec![], command);
+            let invocation =
+                Invocation::new(StageKind::Build, None, vec![], command, Path::new(""));
             let mut finished = None;
             let mut progress = |event: ProgressEvent<'_>| {
                 if let ProgressEvent::Finished { success, .. } = event {

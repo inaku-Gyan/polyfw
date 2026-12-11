@@ -88,6 +88,9 @@ fn matching_conditions(
     packages: &BTreeMap<String, &str>,
 ) -> Result<BTreeSet<String>> {
     let output = runner::cargo_command(cargo)
+        // Keep the probe's dependency graph in its disposable workspace even with a
+        // resolver.lockfile-path override in the consuming project's Cargo configuration.
+        .env("CARGO_RESOLVER_LOCKFILE_PATH", manifest.with_file_name("Cargo.lock"))
         .args([
             "metadata",
             "--offline",
