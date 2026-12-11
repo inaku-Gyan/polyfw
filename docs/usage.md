@@ -14,7 +14,6 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `init` | Create a configuration template for an existing firmware project | |
 | `info` | Inspect firmwares, saved selection and existing firmware images | `i` |
 | `select` | Save or clear a firmware and optional profile | `s` |
-| `lock` | Synchronize the Cargo lockfile for one workspace | |
 | `build` | Build firmware | `b` |
 | `run` | Flash and verify an existing image, then monitor | |
 | `flash` | Flash and verify an existing image, reset and exit | `f`, `download`, `d` |
@@ -25,6 +24,7 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `lint` | Run MCU and host Clippy, denying warnings | |
 | `test` | Run host tests and doctests | `t` |
 | `verify` | Check formatting, run Clippy, then run host tests | `v` |
+| `lock` | Synchronize the Cargo lockfile for one workspace | |
 | `clean` | Remove firmware artifacts | |
 | `schema` | Print or write the project configuration's JSON Schema | |
 

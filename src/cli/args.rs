@@ -306,29 +306,6 @@ pub(crate) enum Task {
         profile: ProfileArgs,
     },
 
-    /// Synchronize the lockfile for one Cargo workspace.
-    ///
-    /// Cargo resolves dependencies from the selected working directory and reuses
-    /// compatible locked versions without compiling. Review the lockfile after syncing.
-    #[command(
-        verbatim_doc_comment,
-        after_long_help = "Examples
-  plfw lock
-  plfw lock led-demo
-  plfw lock -s led-demo
-  plfw lock --working-dir ../shared"
-    )]
-    Lock {
-        /// Firmware ID to use. Omit it to use the saved firmware or open the picker.
-        firmware: Option<String>,
-        /// Save FIRMWARE before syncing, or always open the picker and save its choice.
-        #[arg(short, long)]
-        select: bool,
-        /// Run Cargo from DIR without loading a polyfw project. Relative paths start at the caller.
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["firmware", "select"])]
-        working_dir: Option<PathBuf>,
-    },
-
     /// Build the selected firmware or every registered firmware with Cargo.
     ///
     /// Build each firmware from its resolved working directory with --locked and the
@@ -486,6 +463,29 @@ pub(crate) enum Task {
   plfw verify --all-firmwares"
     )]
     Verify(FirmwareArgs),
+
+    /// Synchronize the lockfile for one Cargo workspace.
+    ///
+    /// Cargo resolves dependencies from the selected working directory and reuses
+    /// compatible locked versions without compiling. Review the lockfile after syncing.
+    #[command(
+        verbatim_doc_comment,
+        after_long_help = "Examples
+  plfw lock
+  plfw lock led-demo
+  plfw lock -s led-demo
+  plfw lock --working-dir ../shared"
+    )]
+    Lock {
+        /// Firmware ID to use. Omit it to use the saved firmware or open the picker.
+        firmware: Option<String>,
+        /// Save FIRMWARE before syncing, or always open the picker and save its choice.
+        #[arg(short, long)]
+        select: bool,
+        /// Run Cargo from DIR without loading a polyfw project. Relative paths start at the caller.
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["firmware", "select"])]
+        working_dir: Option<PathBuf>,
+    },
 
     /// Clean a firmware package or the registered Cargo output directories.
     ///
