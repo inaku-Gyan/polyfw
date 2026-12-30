@@ -16,6 +16,7 @@ fn help_version_and_schema_work_without_a_project_or_rust_tools() {
         vec!["help", "init"],
         vec!["help", "lock"],
         vec!["help", "schema"],
+        vec!["help", "exec"],
         vec!["init", "--help"],
     ] {
         let output = fixture.command().args(args).output().unwrap();
@@ -654,6 +655,278 @@ fn resetting_needs_no_cargo_unless_saving_an_enabled_debug_configuration() {
     }
 }
 
+#[test]
+fn listing_and_expanding_project_commands_ignore_cargo_and_broken_selection() {
+    let fixture = Fixture::new("exec-project");
+    fixture.commands(
+        r#"
+[vars]
+greeting = "hello world"
+literal = "${elf}"
+[commands.show]
+description = "Print details"
+program = "shared"
+args = ["${vars.greeting}", "${vars.literal}", "$${firmware.id}", "first${project.root}last"]
+[commands.unused]
+program = "other"
+args = ["${unknown}"]
+"#,
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        r#"
+[commands.show]
+program = "local"
+[commands.private]
+program = "extra"
+"#,
+    )
+    .unwrap();
+    fs::create_dir(fixture.root.join(".polyfw-state")).unwrap();
+    fs::write(fixture.root.join(".polyfw-state/selected"), "broken [").unwrap();
+    let run = |args: &[&str]| {
+        let output = fixture.command().args(args).output().unwrap();
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        run(&["x", "--list"]),
+        "private\nshow\tPrint details\nunused\n"
+    );
+    assert_eq!(
+        run(&["--no-local", "exec", "--list"]),
+        "show\tPrint details\nunused\n"
+    );
+    let preview = run(&["exec", "show", "--dry-run", "--", "${elf}", "--no-local"]);
+    assert!(preview.contains("program = \"local\""), "{preview}");
+    assert!(
+        preview.contains(r#""hello world", "${elf}", "${firmware.id}", "first"#),
+        "{preview}"
+    );
+    assert!(
+        preview.contains(r#"last", "${elf}", "--no-local"]"#),
+        "{preview}"
+    );
+    assert!(run(&["exec", "show", "--no-local", "--dry-run"]).contains("program = \"shared\""));
+    for (args, expected) in [
+        (vec!["exec", "unknown"], "plfw exec --list"),
+        (vec!["exec", "unused"], "${unknown}"),
+        (
+            vec!["exec", "--", "abc", "${vars.missing}"],
+            "${vars.missing}",
+        ),
+        (vec!["exec", "--", "abc", "${unfinished"], "unclosed"),
+        (vec!["exec", "--dry-run", "--", "  "], "empty value"),
+        (
+            vec!["exec", "--", "abc", "${firmware.id}"],
+            "invalid saved selection",
+        ),
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn command_selection_arguments_are_opt_in_and_dry_run_never_saves() {
+    let fixture = Fixture::new("exec-selection");
+    fixture.commands(
+        r#"
+[platforms.model.vars]
+target-name = "custom"
+[firmwares.firmware.vars]
+address = "0x08000000"
+[commands.saved]
+program = "tool"
+env.CHIP = "${platform.chip}"
+[commands.choose]
+program = "missing-tool"
+allow-selection-args = true
+args = [
+  "${firmware.id}/${firmware.package}/${profile}",
+  "${platform.id}:${platform.target}:${platform.chip}",
+  "${platform.vars.target-name}@${firmware.vars.address}",
+]
+"#,
+    );
+    let state = fixture.root.join(".polyfw-state/selected");
+    let failed = |args: &[&str], message: &str| {
+        let output = fixture.command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(message), "{args:?} {error}");
+    };
+    failed(&["exec", "saved", "--dry-run"], "plfw select");
+    failed(&["x", "--", "tool", "${profile}"], "plfw select");
+    failed(&["x", "choose"], "pass a firmware name");
+    for arg in [
+        "firmware",
+        "--dev",
+        "--release",
+        "--select",
+        "--profile=checked",
+    ] {
+        failed(&["exec", "saved", arg], "allow-selection-args");
+    }
+    let preview = |args: &[&str]| {
+        let output = fixture
+            .command()
+            .args(["exec", "choose", "--dry-run"])
+            .args(args)
+            .output()
+            .unwrap();
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let output = preview(&["--select", "firmware", "--release"]);
+    for value in [
+        "firmware/application/release",
+        "model:thumbv7em-none-eabihf:test-chip",
+        "custom@0x08000000",
+    ] {
+        assert!(output.contains(value), "{output}");
+    }
+    assert!(!fixture.root.join(".polyfw-state").exists());
+    failed(
+        &[
+            "x",
+            "choose",
+            "firmware",
+            "--select",
+            "--profile",
+            "checked",
+        ],
+        "missing-tool",
+    );
+    let saved = fs::read_to_string(&state).unwrap();
+    assert!(saved.contains("checked"));
+    assert!(preview(&[]).contains("firmware/application/checked"));
+    assert!(preview(&["firmware"]).contains("firmware/application/checked"));
+    assert!(preview(&["firmware", "--dev"]).contains("firmware/application/dev"));
+    assert!(preview(&["--select", "firmware"]).contains("firmware/application/dev"));
+    assert_eq!(fs::read_to_string(&state).unwrap(), saved);
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_preserves_argument_boundaries_environment_cwd_and_child_status() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("exec-child");
+    let root = fixture.root.canonicalize().unwrap();
+    fs::create_dir(root.join("work area")).unwrap();
+    let tool = root.join("tools/show args");
+    fs::write(
+        &tool,
+        r#"#!/bin/sh
+printf '%s\0' "$PWD" "$FROM_PROJECT" "$FROM_LOCAL" "$INHERITED" "$RUSTUP_TOOLCHAIN" "$@"
+printf 'child stderr\n' >&2
+exit 37
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    fixture.commands(
+        r#"
+[vars]
+tool = "show args"
+dir = "work area"
+[commands.show]
+program = "./tools/${vars.tool}"
+args = ["should be replaced"]
+working-dir = "${vars.dir}"
+env.FROM_PROJECT = "root=${project.root}"
+env.FROM_LOCAL = "old"
+"#,
+    );
+    fs::write(
+        root.join("polyfw.local.toml"),
+        r#"
+[commands.show]
+args = ["", "a b", "$(echo unsafe)", "*", "$${elf}"]
+env.FROM_LOCAL = "${vars.tool}"
+"#,
+    )
+    .unwrap();
+    let output = fixture
+        .command()
+        .current_dir(root.join("tools"))
+        .env("INHERITED", "outer")
+        .args(["x", "show", "--", "${firmware.id}", "--color", "other"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(37), "{output:?}");
+    assert_eq!(output.stderr, b"child stderr\n");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout.split_terminator('\0').collect::<Vec<_>>(),
+        [
+            root.join("work area").to_str().unwrap(),
+            &format!("root={}", root.display()),
+            "show args",
+            "outer",
+            "",
+            "",
+            "a b",
+            "$(echo unsafe)",
+            "*",
+            "${elf}",
+            "${firmware.id}",
+            "--color",
+            "other",
+        ]
+    );
+    let inline = fixture
+        .command()
+        .args(["exec", "--", "${vars.tool}", "${vars.dir}", "$${elf}"])
+        .output()
+        .unwrap();
+    assert_eq!(inline.status.code(), Some(37), "{inline:?}");
+    assert!(inline.stdout.ends_with(b"work area\0${elf}\0"));
+    let preview = fixture
+        .command()
+        .args(["exec", "show", "--dry-run"])
+        .output()
+        .unwrap();
+    succeeded(&preview);
+    assert!(!String::from_utf8_lossy(&preview.stdout).contains("root="));
+    assert!(preview.stderr.is_empty());
+}
+
+#[test]
+fn command_configuration_rejects_invalid_definitions_before_execution() {
+    let fixture = Fixture::new("invalid-commands");
+    for extra in [
+        "[commands.demo]\nargs = ['hello']",
+        "[commands.demo]\nprogram = '  '",
+        "[commands.demo]\nprogram = 'tool'\nsteps = []",
+        "[commands.demo]\nprogram = 'tool'\nenv.'a=b' = 'a'",
+        "[commands.Bad]\nprogram = 'tool'",
+        "[vars]\nkey = 1",
+        "[platforms.model.vars]\nkey = false",
+        "[firmwares.firmware.vars]\nkey = []",
+    ] {
+        fixture.commands(extra);
+        let output = fixture.command().args(["exec", "--list"]).output().unwrap();
+        assert!(!output.status.success(), "{extra}");
+    }
+    fixture.commands("[commands.demo]\nprogram = 'tool'\nargs = ['hello']");
+    let local = fixture.root.join("polyfw.local.toml");
+    fs::write(&local, "[commands.private]\nargs = []").unwrap();
+    let output = fixture.command().args(["exec", "--list"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("program"));
+    fs::write(local, "[commands.demo]\nargs = []").unwrap();
+    let output = fixture
+        .command()
+        .args(["exec", "demo", "--dry-run"])
+        .output()
+        .unwrap();
+    succeeded(&output);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("args = []"));
+}
+
 struct Fixture {
     root: PathBuf,
 }
@@ -678,6 +951,16 @@ impl Fixture {
             .env("CARGO_NET_OFFLINE", "true")
             .env("NO_COLOR", "1");
         command
+    }
+
+    fn commands(&self, config: &str) {
+        use std::io::Write;
+        self.project(false);
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(self.root.join("polyfw.toml"))
+            .unwrap();
+        writeln!(file, "{config}").unwrap();
     }
 
     fn project(&self, vscode: bool) {

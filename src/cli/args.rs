@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
@@ -34,6 +35,7 @@ Examples:
   plfw select led-demo --release
   plfw verify --all-firmwares
   plfw build --all-firmwares --release
+  plfw exec --list
   plfw probes
   plfw run
   plfw select buzzer-demo --release
@@ -189,6 +191,39 @@ impl ProfileArgs {
             self.profile.clone()
         }
     }
+}
+
+#[derive(Debug, Default, Args)]
+#[command(group(clap::ArgGroup::new("selection_args")
+    .args(["select", "dev", "release", "profile"])
+    .multiple(true)
+    .requires("name")))]
+pub(crate) struct ExecArgs {
+    /// List configured commands and descriptions without resolving a firmware.
+    #[arg(long, conflicts_with_all = ["name", "selection_args", "trailing", "dry_run"])]
+    pub(crate) list: bool,
+
+    /// Resolve all templates and check required images without launching or saving.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+
+    /// Command name from polyfw.toml or polyfw.local.toml.
+    #[arg(required_unless_present_any = ["list", "trailing"])]
+    pub(crate) name: Option<String>,
+
+    /// Override the saved firmware for a command with allow-selection-args enabled.
+    pub(crate) firmware: Option<String>,
+
+    /// Save the firmware and explicit profile first, opening the picker if no ID is given.
+    #[arg(short, long)]
+    pub(crate) select: bool,
+
+    #[command(flatten)]
+    pub(crate) profile: ProfileArgs,
+
+    /// Append literal arguments, or supply an inline program and argument templates without NAME.
+    #[arg(last = true, value_name = "ARG", num_args = 1..)]
+    pub(crate) trailing: Vec<OsString>,
 }
 
 #[derive(Debug, Default, Args)]
@@ -511,7 +546,29 @@ pub(crate) enum Task {
     )]
     Clean(FirmwareArgs),
 
-    /// Print or write JSON Schema for this version's polyfw.toml.
+    /// Run a named project command or an inline command with template variables.
+    ///
+    /// Run only trusted commands. Program and arguments are passed directly without a shell.
+    /// Use ${elf} for an existing, checked image or ${elf-path} for its expected path.
+    /// Neither form builds. Quote templates to protect them from your calling shell.
+    ///
+    /// Only named commands with allow-selection-args = true accept a firmware, profile
+    /// or --select. Other commands needing firmware data require a saved selection.
+    /// After --, named commands append literal arguments. Without NAME, the program
+    /// and arguments after -- are templates.
+    #[command(
+        visible_alias = "x",
+        verbatim_doc_comment,
+        override_usage = "plfw exec [OPTIONS] <NAME> [FIRMWARE] [-- <ARG>...]\n       plfw exec [OPTIONS] -- <PROGRAM> [ARG]...\n       plfw exec --list",
+        after_long_help = "Examples:
+  plfw exec --list
+  plfw exec flash-openocd led-demo --release --dry-run
+  plfw x size -- --format=sysv
+  plfw exec -- arm-none-eabi-size '${elf}'"
+    )]
+    Exec(ExecArgs),
+
+    /// Print or write JSON Schema for the project or local configuration.
     ///
     /// Its $id points to the exact package version's Git tag, including prerelease suffixes.
     /// Works without a project, Rust installation or hardware tools.
@@ -534,6 +591,7 @@ impl Task {
             | Self::Run { profile, .. }
             | Self::Flash { profile, .. }
             | Self::Attach { profile, .. } => profile.explicit(),
+            Self::Exec(args) => args.profile.explicit(),
             Self::Init
             | Self::Lock { .. }
             | Self::Schema { .. }
@@ -555,6 +613,11 @@ impl Task {
             | Self::Info { .. }
             | Self::Select { .. }
             | Self::Probes => None,
+            Self::Exec(args) => Some(FirmwareArgs {
+                firmware: args.firmware.clone(),
+                select: args.select,
+                all_firmwares: false,
+            }),
             Self::Lock {
                 firmware,
                 select,
@@ -592,7 +655,7 @@ mod tests {
     #[test]
     fn the_project_root_is_accepted_before_or_after_every_command() {
         for command in Cli::command().get_subcommands() {
-            for args in [
+            for mut args in [
                 vec![
                     "plfw",
                     "--project-root",
@@ -606,6 +669,9 @@ mod tests {
                     "../another project",
                 ],
             ] {
+                if command.get_name() == "exec" {
+                    args.push("--list");
+                }
                 let cli = Cli::try_parse_from(args).unwrap();
                 assert_eq!(cli.project_root, Some(PathBuf::from("../another project")));
             }
@@ -617,6 +683,63 @@ mod tests {
                 .is_none()
         );
         assert!(Cli::try_parse_from(["plfw", "info", "--project-root"]).is_err());
+    }
+
+    #[test]
+    fn exec_distinguishes_named_commands_from_inline_templates_and_literal_trailing_args() {
+        let cli = Cli::try_parse_from([
+            "plfw",
+            "x",
+            "size",
+            "led-demo",
+            "-r",
+            "-s",
+            "--",
+            "--no-local",
+            "${elf}",
+        ])
+        .unwrap();
+        assert!(!cli.no_local);
+        let Some(Task::Exec(args)) = cli.command else {
+            panic!("expected exec")
+        };
+        assert_eq!(args.name.as_deref(), Some("size"));
+        assert_eq!(args.firmware.as_deref(), Some("led-demo"));
+        assert!(args.profile.release && args.select);
+        assert_eq!(args.trailing, ["--no-local", "${elf}"]);
+        let cli = Cli::try_parse_from([
+            "plfw",
+            "exec",
+            "--dry-run",
+            "--",
+            "tool",
+            "--release",
+            "${elf}",
+        ])
+        .unwrap();
+        let Some(Task::Exec(args)) = cli.command else {
+            panic!("expected exec")
+        };
+        assert!(args.dry_run && !args.profile.release && args.name.is_none());
+        assert_eq!(args.trailing, ["tool", "--release", "${elf}"]);
+        for invalid in [
+            vec![],
+            vec!["--"],
+            vec!["--list", "size"],
+            vec!["--list", "--dry-run"],
+            vec!["--list", "--", "tool"],
+            vec!["--select", "--", "tool"],
+            vec!["--dev", "--", "tool"],
+            vec!["size", "--all-firmwares"],
+            vec!["size", "--dev", "-r"],
+            vec!["size", "a", "b"],
+        ] {
+            assert!(
+                Cli::try_parse_from(["plfw", "exec"].into_iter().chain(invalid.iter().copied()))
+                    .is_err(),
+                "{invalid:?}"
+            );
+        }
     }
 
     #[test]
@@ -829,6 +952,7 @@ mod tests {
                     target
                 }
                 Task::Init
+                | Task::Exec(_)
                 | Task::Schema { .. }
                 | Task::Info { .. }
                 | Task::Select { .. }
@@ -905,6 +1029,7 @@ mod tests {
                 monitor,
             } => (target, profile, monitor),
             Task::Init
+            | Task::Exec(_)
             | Task::Schema { .. }
             | Task::Info { .. }
             | Task::Select { .. }

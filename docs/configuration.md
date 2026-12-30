@@ -365,6 +365,106 @@ remove platform and firmware IDs.
 Use [`--no-local`](usage.md#choose-a-project) to reproduce the shared configuration, including
 when the local file is invalid. Both configurations use the same saved selection.
 
+## Project commands
+
+Define a tool once under `[commands.NAME]` and [run it with `plfw exec`](usage.md#run-a-project-command).
+Command names follow the firmware ID naming rules and belong to the whole project. Each command
+starts one program. Use a script for multi-step workflows. Review commands in both configuration
+files before running them.
+
+Use a build that includes `exec` and its [generated schema](#register-the-firmware-targets).
+When adopting a release with this feature, update the
+[configuration version declarations](#configuration-compatibility) accordingly.
+
+For example, append the following tables to the [two-firmware configuration](#register-the-firmware-targets).
+The flash commands target an STM32H723 board. Adapt the target and probe settings to your board.
+
+```toml
+[vars]
+probe-interface = "interface/cmsis-dap.cfg"
+
+[platforms.demo-board.vars]
+openocd-target = "target/stm32h7x.cfg"
+pyocd-target = "stm32h723xx"
+
+[commands.size]
+description = "Show the selected image size"
+program = "arm-none-eabi-size"
+args = ["${elf}"]
+
+[commands.flash-openocd]
+description = "Program, verify and reset with OpenOCD"
+allow-selection-args = true
+program = "openocd"
+args = [
+    "-f", "${vars.probe-interface}",
+    "-c", "transport select swd",
+    "-f", "${platform.vars.openocd-target}",
+    "-c", "program [env PLFW_ELF] verify reset exit",
+]
+env.PLFW_ELF = "${elf}"
+
+[commands.flash-pyocd]
+description = "Program with pyOCD"
+allow-selection-args = true
+program = "pyocd"
+args = [
+    "load", "--format", "elf", "--no-wait",
+    "--target", "${platform.vars.pyocd-target}", "${elf}",
+]
+```
+
+The OpenOCD example passes the path through an environment variable so the Tcl command stays
+constant even for paths with spaces. The pyOCD example explicitly selects ELF for Cargo binaries
+that lack a file extension. These tools control their own erase, verification and reset behavior.
+The pyOCD `load` example requests no separate post-write verification. Neither example changes
+[the built-in `flash` and `run` commands](usage.md#flash-and-monitor).
+
+| Field | Meaning |
+| --- | --- |
+| `program` | Required executable. A bare name uses `PATH`. Relative paths such as `./tools/pack` start at the project root. |
+| `args` | Array of argument strings, empty by default. Each entry remains a single argument after expansion. |
+| `env` | Additional or replacement environment variables with string values. |
+| `working-dir` | Existing directory for the child. Defaults to the project root. Relative values start there, independently of `program`. |
+| `description` | Optional text for `plfw exec --list`. |
+| `allow-selection-args` | Defaults to `false`. Set to `true` to enable single-firmware overrides, profile options, `--select` and interactive picking. |
+
+`program`, each `args` entry, each `env` value and `working-dir` accept templates. Combine variables
+with literal text, for example `${project.root}/out/${firmware.id}-${profile}.bin`. polyfw expands
+each template once. Write `$${elf}` for the literal `${elf}`. Missing and unknown variables fail
+when preparing that command. Other commands remain usable. Expansion performs no shell quoting,
+environment lookup, expression evaluation or recursive substitution.
+
+| Variable | Value |
+| --- | --- |
+| `${project.root}` | Absolute project root |
+| `${firmware.id}`, `${firmware.package}` | Selected firmware ID and declared Cargo package |
+| `${firmware.bin}` | Binary name resolved by Cargo, including an inferred name |
+| `${platform.id}`, `${platform.chip}`, `${platform.target}` | Selected platform ID, chip and declared target, preserving values such as `host-tuple` |
+| `${profile}` | Effective profile name, defaulting to `dev` |
+| `${working-dir}` | Absolute Cargo working directory inherited by the firmware |
+| `${target-dir}` | Effective absolute Cargo output directory, before target and profile subdirectories |
+| `${elf}` | Absolute path to an existing image that passed the [shared image check](usage.md#flash-and-monitor) |
+| `${elf-path}` | Expected absolute image path, even when absent. Skips the image conflict check for this lookup. |
+| `${vars.KEY}` | String from `[vars]` |
+| `${platform.vars.KEY}`, `${firmware.vars.KEY}` | String from `[platforms.ID.vars]` or `[firmwares.ID.vars]` respectively |
+
+Use [local overrides](#local-overrides) to change a tool path, add variables in any of the three
+namespaces or define private commands. For example, this `polyfw.local.toml` keeps the shared
+OpenOCD arguments and adds a private image conversion command.
+
+```toml
+[commands.flash-openocd]
+program = "/opt/openocd/bin/openocd"
+
+[commands.bin]
+program = "arm-none-eabi-objcopy"
+args = ["-O", "binary", "${elf}", "${elf}.bin"]
+```
+
+A command defined only in the local file must include `program`. The local schema allows partial
+commands because it cannot know which names already exist. polyfw checks the merged definitions.
+
 ## Configuration compatibility
 
 Both top-level version declarations are required, even when the optional `config` tables are

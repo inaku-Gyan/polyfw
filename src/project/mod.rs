@@ -1,4 +1,5 @@
 mod artifact;
+mod command;
 pub(crate) mod context;
 mod info;
 mod init;
@@ -14,6 +15,7 @@ use crate::{LocalConfig, OutputMode, Profile, ProgressEvent, Result, RunReport};
 
 use context::{Context, discover_root, exact_root};
 
+pub use command::{CommandRequest, CommandSummary};
 pub use info::{Artifact, DependencyInfo, FirmwareInfo, PlatformInfo, ProjectInfo};
 pub use init::{InitReport, initialize};
 pub use selection::{
@@ -243,22 +245,30 @@ impl Project {
         let chosen =
             self.context
                 .choose_firmware(choice, profile, options.picker.as_deref_mut())?;
+        let context = self.resolve_for_choice(&chosen, scope)?;
+        let selection = context.select_firmware(chosen, options)?;
+        Ok((context, selection))
+    }
+
+    fn resolve_for_choice(
+        &self,
+        chosen: &selection::ChosenFirmware,
+        scope: CargoScope,
+    ) -> Result<Context> {
         let scope = if chosen.save && self.context.registry.config.vscode.enabled {
             CargoScope::Registry
         } else {
             scope
         };
-        let context = match scope {
-            CargoScope::Firmware => self.context.resolved_matching(|id, _| id == chosen.id)?,
+        match scope {
+            CargoScope::Firmware => self.context.resolved_matching(|id, _| id == chosen.id),
             CargoScope::Package => {
                 let package = &self.context.registry.firmwares[&chosen.id].package;
                 self.context
-                    .resolved_matching(|_, firmware| firmware.package == *package)?
+                    .resolved_matching(|_, firmware| firmware.package == *package)
             }
-            CargoScope::Registry => self.context.resolved()?,
-        };
-        let selection = context.select_firmware(chosen, options)?;
-        Ok((context, selection))
+            CargoScope::Registry => self.context.resolved(),
+        }
     }
 
     /// Reads saved state, including a firmware ID that has since been removed.

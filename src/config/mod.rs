@@ -143,9 +143,33 @@ impl Registry {
         if self.firmwares.is_empty() {
             return Err("registry has no firmwares".into());
         }
-        for name in self.platforms.keys().chain(self.firmwares.keys()) {
+        for name in self
+            .platforms
+            .keys()
+            .chain(self.firmwares.keys())
+            .chain(self.commands.keys())
+        {
             if !valid_name(name) {
                 return Err(format!("invalid registry name: {name}").into());
+            }
+        }
+        for (name, command) in &self.commands {
+            if command.program.trim().is_empty() || command.program.contains('\0') {
+                return Err(format!("command {name} has an empty or invalid program").into());
+            }
+            if command
+                .working_dir
+                .as_ref()
+                .is_some_and(|dir| dir.trim().is_empty() || dir.contains('\0'))
+            {
+                return Err(format!("command {name} has an empty or invalid working-dir").into());
+            }
+            for key in command.env.keys() {
+                if key.is_empty() || key.contains(['=', '\0']) {
+                    return Err(
+                        format!("command {name} has an invalid environment key {key:?}").into(),
+                    );
+                }
             }
         }
         for (id, platform) in &self.platforms {

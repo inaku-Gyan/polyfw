@@ -150,7 +150,8 @@ by adding a deliberately missing chip description to a test preset. Both reporte
 path before probe selection. [Generated VS Code launches](../../src/project/vscode.rs#L19-L49)
 have their own flashing settings.
 
-For a verified external download, get the matching ELF from
+For a verified external download, use the [OpenOCD command example](../configuration.md#project-commands)
+with [`plfw exec`](../usage.md#run-a-project-command), or obtain the matching ELF from
 [`plfw info --firmware led-demo --json=2`](../usage.md#use-plfw-in-scripts-and-ci).
 Once the external tool releases the probe, `plfw attach led-demo --release` can
 [monitor a running release image](https://github.com/probe-rs/probe-rs/blob/v0.32.0/probe-rs-tools/src/bin/probe-rs/cmd/attach.rs#L22-L56)

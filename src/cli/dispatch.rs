@@ -85,6 +85,7 @@ fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {
         .with_progress(&mut progress)
         .on_selection_saved(&mut saved);
     match task {
+        Task::Exec(args) => return crate::exec::run(project, args, options),
         Task::Info { firmware, json } => {
             let query = match &firmware {
                 None => InfoQuery::Overview,

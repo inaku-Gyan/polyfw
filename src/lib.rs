@@ -44,9 +44,10 @@ pub use process::{
 };
 pub use profile::Profile;
 pub use project::{
-    Artifact, BuildReport, ClearReport, DependencyInfo, FirmwareChoice, FirmwareInfo,
-    FirmwareSummary, FirmwareTarget, InfoQuery, InitReport, Options, PickRequest, PlatformInfo,
-    Project, ProjectInfo, Removal, SavedSelection, initialize, sync_lockfile,
+    Artifact, BuildReport, ClearReport, CommandRequest, CommandSummary, DependencyInfo,
+    FirmwareChoice, FirmwareInfo, FirmwareSummary, FirmwareTarget, InfoQuery, InitReport, Options,
+    PickRequest, PlatformInfo, Project, ProjectInfo, Removal, SavedSelection, initialize,
+    sync_lockfile,
 };
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;

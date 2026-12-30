@@ -5,6 +5,17 @@
   "description": "Optional overrides for polyfw.toml. Platform and firmware IDs must already exist in the project.",
   "type": "object",
   "properties": {
+    "commands": {
+      "description": "Commands available to `plfw exec NAME`. Only explicit execution starts a command.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/CommandConfig"
+      },
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      }
+    },
     "config": {
       "description": "Optional tool settings; omitted values keep their defaults.",
       "allOf": [
@@ -36,10 +47,60 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
       }
+    },
+    "vars": {
+      "description": "Literal string values available as `${vars.NAME}` in command templates.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
     }
   },
   "additionalProperties": false,
   "definitions": {
+    "CommandConfig": {
+      "description": "One process launched directly from the project, with single-pass template expansion.",
+      "type": "object",
+      "properties": {
+        "allow-selection-args": {
+          "description": "Accept firmware, profile and --select arguments and allow an interactive firmware picker.\nBy default a template needing firmware data requires a saved selection.",
+          "type": "boolean"
+        },
+        "args": {
+          "description": "Each string supplies one argument. No shell splitting or quoting is applied.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "description": "Optional description shown by `plfw exec --list`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "Additional environment variables. Values support templates.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "program": {
+          "description": "Executable name on PATH or path relative to the project root or absolute.",
+          "type": "string"
+        },
+        "working-dir": {
+          "description": "Child working directory, absolute or relative to the project root. Defaults to the root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "Config": {
       "description": "Project-wide checking and editor settings.",
       "type": "object",
@@ -102,6 +163,13 @@
             "null"
           ]
         },
+        "vars": {
+          "description": "Literal string values available as `${firmware.vars.NAME}` for this firmware.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "working-dir": {
           "description": "Cargo working directory overriding the platform; relative to `polyfw.toml`.",
           "type": [
@@ -144,6 +212,13 @@
             "string",
             "null"
           ]
+        },
+        "vars": {
+          "description": "Literal string values available as `${platform.vars.NAME}` for this platform.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "working-dir": {
           "description": "Default Cargo working directory. Firmware may override it. Defaults to `\".\"` beside\n`polyfw.toml` when omitted at both levels; absolute paths and `..` are supported.",

@@ -751,6 +751,8 @@ mod tests {
                 config_version: CLI_VERSION.into(),
                 min_polyfw_version: CLI_VERSION.into(),
                 config: Config::default(),
+                commands: BTreeMap::new(),
+                vars: BTreeMap::new(),
                 platforms: BTreeMap::from([(
                     "test-platform".into(),
                     Platform {

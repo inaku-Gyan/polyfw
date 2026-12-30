@@ -2,6 +2,7 @@
 
 mod args;
 mod dispatch;
+mod exec;
 mod json;
 mod probe;
 mod ui;
@@ -32,6 +33,8 @@ fn main() -> ExitCode {
             let advice = library_error.map(|error| match error.kind() {
                 ErrorKind::ProjectRoot => "; use --project-root <DIR>",
                 ErrorKind::UnknownFirmware => "; run plfw info for valid names",
+                ErrorKind::UnknownCommand => ". Run `plfw exec --list` for valid names",
+                ErrorKind::SelectionRequired => ". Run `plfw select` to save a firmware",
                 ErrorKind::StaleSelection => ";\n    run `plfw select [FIRMWARE]` to replace it or `plfw select --clear` to reset selection",
                 ErrorKind::InvalidSelection => "; run plfw select FIRMWARE or plfw select --clear",
                 _ => "",

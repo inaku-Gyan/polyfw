@@ -6,8 +6,8 @@ use std::mem::DropGuard;
 use std::process::Command;
 
 use polyfw::{
-    ErrorKind, FirmwareChoice, FirmwareTarget, LocalConfig, Options, Profile, ProgressEvent,
-    Project, StageKind,
+    CommandRequest, ErrorKind, FirmwareChoice, FirmwareTarget, LocalConfig, Options, Profile,
+    ProgressEvent, Project, StageKind,
 };
 
 #[allow(dead_code)]
@@ -74,6 +74,175 @@ package = "demo"
     }
     assert!(Project::discover_with(&nested, LocalConfig::Ignore).is_ok());
     assert_eq!(project.firmware("demo").unwrap().chip, "mine");
+}
+
+#[test]
+fn preparing_a_command_only_picks_when_allowed_and_resolves_the_inherited_working_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("work")).unwrap();
+    fs::write(
+        root.join("polyfw.toml"),
+        r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+chip = "chip"
+target = "host-tuple"
+working-dir = "work"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+[commands.saved]
+program = "tool"
+args = ["${firmware.id}"]
+[commands.picked]
+program = "${project.root}/tool"
+allow-selection-args = true
+working-dir = "${working-dir}"
+args = ["${firmware.id}", "${profile}"]
+"#,
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    assert_eq!(
+        project
+            .commands()
+            .map(|cmd| (cmd.name, cmd.allow_selection_args))
+            .collect::<Vec<_>>(),
+        [("picked", true), ("saved", false)]
+    );
+    let mut calls = 0;
+    let mut picker = |request: polyfw::PickRequest<'_>| {
+        calls += 1;
+        Ok(Some(request.firmwares[0].id.into()))
+    };
+    let error = project
+        .prepare_command(
+            CommandRequest::new("saved"),
+            Options::default().with_picker(&mut picker),
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::SelectionRequired);
+    let command = project
+        .prepare_command(
+            CommandRequest::new("picked"),
+            Options::default().with_picker(&mut picker),
+        )
+        .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(
+        std::path::Path::new(command.get_program()),
+        project.root().join("tool")
+    );
+    assert_eq!(
+        command.get_current_dir().unwrap(),
+        project.root().join("work")
+    );
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["demo", "dev"]);
+    assert!(!root.join(".polyfw-state").exists());
+}
+
+#[test]
+fn command_artifact_scope_distinguishes_expected_paths_from_checked_images() {
+    if !in_isolated_cargo_environment(
+        "command_artifact_scope_distinguishes_expected_paths_from_checked_images",
+        false,
+    ) {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(
+        root.join("rust-toolchain.toml"),
+        include_str!("../rust-toolchain.toml"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        r#"
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2024"
+[[bin]]
+name = "other-name"
+path = "image.rs"
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("image.rs"), "fn main() {}").unwrap();
+    let source = r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[config.vscode]
+enabled = false
+[platforms.board]
+target = "host-tuple"
+chip = "chip"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+"#;
+    fs::write(root.join("polyfw.toml"), source).unwrap();
+    fs::write(
+        root.join("polyfw.local.toml"),
+        "[firmwares.demo]\ntarget-dir = 'local out'\n",
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    let profile = "test".parse().unwrap();
+    project
+        .save_selection(Some("demo"), Some(&profile), Options::default())
+        .unwrap();
+    let expected = project
+        .artifact(FirmwareChoice::WithSaved(None), None, Options::default())
+        .unwrap();
+    assert!(!expected.exists);
+    assert!(
+        expected
+            .path
+            .ancestors()
+            .any(|path| path.ends_with("local out"))
+    );
+    assert_eq!(
+        expected.path.parent().unwrap().file_name().unwrap(),
+        "debug"
+    );
+    let error = project
+        .prepare_inline_command("tool", &["${elf}".into()])
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::MissingArtifact);
+    assert!(error.to_string().contains("plfw build demo --profile test"));
+    assert!(!expected.path.exists());
+
+    fs::write(
+        root.join("polyfw.toml"),
+        format!(
+            "{source}\n[firmwares.unrelated]\nplatform = 'board'\n\
+                 package = 'unrelated'\nworking-dir = 'absent'\n"
+        ),
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    let command = project
+        .prepare_inline_command(
+            "tool",
+            &[
+                "${firmware.bin}".into(),
+                "${profile}".into(),
+                "${elf-path}".into(),
+            ],
+        )
+        .unwrap();
+    let args = command.get_args().collect::<Vec<_>>();
+    assert_eq!(&args[..2], ["other-name", "test"]);
+    assert_eq!(args[2], expected.path);
+    let error = project
+        .prepare_inline_command("tool", &["${elf}".into()])
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Cargo);
+    assert!(error.to_string().contains("absent"), "{error}");
 }
 
 fn in_isolated_cargo_environment(test: &str, bootstrap: bool) -> bool {

@@ -27,7 +27,7 @@ Rust host programs can disable default features when declaring the dependency.
 
 The library owns configuration, project workflows, saved selection, editor writes, and Cargo
 resolution and execution. The CLI owns argument conversion, firmware picker presentation,
-terminal progress, JSON encoding, exit codes and the `probe-rs` subprocess lifecycle. It uses
+terminal progress, JSON encoding, exit codes and the `probe-rs` and `exec` subprocess lifecycles. It uses
 library queries to obtain the firmware, chip and ELF for hardware actions.
 
 `Project::open` reads and validates configuration at an exact root. `Project::discover` opens
@@ -219,6 +219,20 @@ files, not a filesystem transaction covering both files.
 Clearing removes the managed launch file before the state, including a launch file left without
 state. Disabled generation leaves editor files untouched during both save and clear. polyfw owns
 the whole managed launch file; its entries have no build task and share the ELF resolver.
+
+## Command preparation
+
+`Project::commands` lists the configured commands. `Project::prepare_command` and
+`Project::prepare_inline_command` return a `std::process::Command` that the caller can inspect,
+extend with literal arguments or launch. Preparing a named command with a save request commits
+the selection before the caller launches the process. `CommandRequest::dry_run` simulates that
+choice and validates any managed image path without writing files or notifying the save observer.
+
+The library parses the templates in every executable field of the requested command before
+choosing a firmware. The most demanding variable determines the [resolution scope](usage.md#run-a-project-command).
+Each invocation chooses at most once. Configured and inline commands share expansion, including
+the existing artifact resolver and conflict check. Literal arguments appended by the CLI
+never enter the parser. Only the CLI launches the requested process.
 
 ## Hardware subprocesses
 

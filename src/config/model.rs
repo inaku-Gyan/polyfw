@@ -64,6 +64,14 @@ pub(crate) struct Registry {
     #[serde(default)]
     pub(crate) config: Config,
 
+    /// Literal string values available as `${vars.NAME}` in command templates.
+    #[serde(default)]
+    pub(crate) vars: BTreeMap<String, String>,
+    /// Commands available to `plfw exec NAME`. Only explicit execution starts a command.
+    #[serde(default)]
+    #[schemars(extend("propertyNames" = {"type": "string", "pattern": REGISTRY_NAME_PATTERN}))]
+    pub(crate) commands: BTreeMap<String, CommandConfig>,
+
     /// Reusable hardware/compiler settings, keyed by platform ID such as demo-board.
     #[schemars(extend("minProperties" = 1, "propertyNames" = {
         "type": "string",
@@ -78,6 +86,28 @@ pub(crate) struct Registry {
         "pattern": REGISTRY_NAME_PATTERN,
     }))]
     pub(crate) firmwares: BTreeMap<String, Firmware>,
+}
+
+/// One process launched directly from the project, with single-pass template expansion.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct CommandConfig {
+    /// Optional description shown by `plfw exec --list`.
+    pub(crate) description: Option<String>,
+    /// Executable name on PATH or path relative to the project root or absolute.
+    pub(crate) program: String,
+    /// Each string supplies one argument. No shell splitting or quoting is applied.
+    #[serde(default)]
+    pub(crate) args: Vec<String>,
+    /// Additional environment variables. Values support templates.
+    #[serde(default)]
+    pub(crate) env: BTreeMap<String, String>,
+    /// Child working directory, absolute or relative to the project root. Defaults to the root.
+    pub(crate) working_dir: Option<String>,
+    /// Accept firmware, profile and --select arguments and allow an interactive firmware picker.
+    /// By default a template needing firmware data requires a saved selection.
+    #[serde(default)]
+    pub(crate) allow_selection_args: bool,
 }
 
 /// Project-wide checking and editor settings.
@@ -129,6 +159,9 @@ impl Default for VscodeConfig {
 #[derive(Debug, Default, Deserialize, Clone, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Platform {
+    /// Literal string values available as `${platform.vars.NAME}` for this platform.
+    #[serde(default)]
+    pub(crate) vars: BTreeMap<String, String>,
     /// Optional human-readable label for platform information, independent of firmware descriptions.
     pub(crate) description: Option<String>,
     /// Explicit Cargo compilation target, including host-tuple or a custom JSON target.
@@ -154,6 +187,9 @@ pub(crate) struct Platform {
 #[derive(Debug, Default, Deserialize, Clone, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Firmware {
+    /// Literal string values available as `${firmware.vars.NAME}` for this firmware.
+    #[serde(default)]
+    pub(crate) vars: BTreeMap<String, String>,
     /// Optional human-readable label for firmware lists and the picker.
     /// Omission leaves the firmware without a description; it does not inherit the platform's.
     pub(crate) description: Option<String>,

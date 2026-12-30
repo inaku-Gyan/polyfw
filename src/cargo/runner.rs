@@ -13,7 +13,7 @@ pub(crate) fn workspace_cargo(workspace: &Path) -> Command {
     command
 }
 
-pub(crate) fn workspace_command(workspace: &Path, program: &str) -> Command {
+pub(crate) fn workspace_command(workspace: &Path, program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
     command
         .current_dir(workspace)
