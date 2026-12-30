@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.1]
+
+### Fixed
+
+- When Cargo or probe-rs cannot start, `plfw` reports the command, working directory and
+  original OS error on stderr. For `NotFound`, it suggests checking the executable on `PATH`
+  and the working directory. [Troubleshooting](docs/usage.md#troubleshoot)
+- Rust callers now receive `ErrorKind::ProcessLaunch` for Cargo query launch failures as well
+  as stage launch failures. The direct error source is the original `std::io::Error`.
+
+### Changed
+
+- Displayed commands quote empty arguments and arguments containing spaces, quotes or control
+  characters. This also applies to `Stage.command` and `StageOutput.command`.
+
 ## [0.6.0]
 
 ### Breaking changes
@@ -153,6 +168,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.6.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.4.0...v0.5.0
