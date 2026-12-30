@@ -12,7 +12,7 @@ use polyfw::{
 #[allow(dead_code)]
 mod support;
 
-fn in_isolated_cargo_environment(test: &str, bootstrap: bool) -> bool {
+fn in_isolated_cargo_environment(test: &str, configure: impl FnOnce(&mut Command)) -> bool {
     const CHILD: &str = "POLYFW_TEST_LIBRARY_CHILD";
     if std::env::var(CHILD).as_deref() == Ok(test) {
         return true;
@@ -26,9 +26,7 @@ fn in_isolated_cargo_environment(test: &str, bootstrap: bool) -> bool {
         .env("RUSTUP_AUTO_INSTALL", "0")
         .env("RUSTUP_TOOLCHAIN", "polyfw-test-unavailable")
         .env_remove("RUSTC_BOOTSTRAP");
-    if bootstrap {
-        command.env("RUSTC_BOOTSTRAP", "1");
-    }
+    configure(&mut command);
     let output = command.output().unwrap();
     assert!(
         output.status.success(),
@@ -41,10 +39,69 @@ fn in_isolated_cargo_environment(test: &str, bootstrap: bool) -> bool {
 }
 
 #[test]
+fn cargo_queries_preserve_the_launch_error_and_its_source() {
+    use std::error::Error as _;
+    use std::io;
+
+    let root = tempfile::tempdir().unwrap();
+    if !in_isolated_cargo_environment(
+        "cargo_queries_preserve_the_launch_error_and_its_source",
+        |command| {
+            command.env("PATH", root.path());
+        },
+    ) {
+        return;
+    }
+
+    fs::write(
+        root.path().join("rust-toolchain.toml"),
+        include_str!("../rust-toolchain.toml"),
+    )
+    .unwrap();
+    for (target, command) in [
+        ("host-tuple", "cargo -vV"),
+        (
+            "thumbv7em-none-eabihf",
+            "cargo metadata --format-version 1 --locked --no-deps",
+        ),
+    ] {
+        fs::write(
+            root.path().join("polyfw.toml"),
+            format!(
+                r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+target = "{target}"
+chip = "fixture"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+"#
+            ),
+        )
+        .unwrap();
+        let project = Project::open(root.path()).unwrap();
+        let error = project
+            .info(polyfw::InfoQuery::Overview, Options::default())
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ProcessLaunch, "{error}");
+        assert!(error.to_string().contains(command), "{error}");
+        assert!(!error.to_string().contains("hint:"), "{error}");
+        assert!(error.cargo_failure().is_none());
+        assert!(error.failed_stage().is_none());
+        let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.kind(), io::ErrorKind::NotFound);
+        #[cfg(unix)]
+        assert!(source.raw_os_error().is_some());
+    }
+}
+
+#[test]
 fn a_host_program_can_build_with_explicit_parameters_and_opt_into_saved_selection() {
     if !in_isolated_cargo_environment(
         "a_host_program_can_build_with_explicit_parameters_and_opt_into_saved_selection",
-        false,
+        |_| {},
     ) {
         return;
     }
@@ -214,7 +271,9 @@ package = "polyfw-library-demo"
 fn custom_target_suffix_is_used_before_and_after_the_build() {
     if !in_isolated_cargo_environment(
         "custom_target_suffix_is_used_before_and_after_the_build",
-        true,
+        |command| {
+            command.env("RUSTC_BOOTSTRAP", "1");
+        },
     ) {
         return;
     }

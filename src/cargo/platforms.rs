@@ -87,7 +87,8 @@ fn matching_conditions(
     target: &str,
     packages: &BTreeMap<String, &str>,
 ) -> Result<BTreeSet<String>> {
-    let output = runner::cargo_command(cargo)
+    let mut command = runner::cargo_command(cargo);
+    command
         // Keep the probe's dependency graph in its disposable workspace even with a
         // resolver.lockfile-path override in the consuming project's Cargo configuration.
         .env("CARGO_RESOLVER_LOCKFILE_PATH", manifest.with_file_name("Cargo.lock"))
@@ -100,8 +101,8 @@ fn matching_conditions(
             target,
             "--manifest-path",
         ])
-        .arg(manifest)
-        .output()?;
+        .arg(manifest);
+    let output = crate::process::capture(&mut command)?;
     if !output.status.success() {
         return Err(format!(
             "could not resolve Cargo target conditions for {target} in {}: {}",

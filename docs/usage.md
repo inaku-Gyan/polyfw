@@ -165,7 +165,8 @@ including empty strings, are retained.
 dependencies participate in host checks. `target_clippy` identifies those included in target-side
 Clippy as well.
 
-JSON goes to stdout; interactive prompts go to stderr. Name the firmware in scripts so terminal
+JSON goes to stdout. Interactive prompts and diagnostics go to stderr. If Cargo cannot start,
+`info` exits with status 1 and leaves stdout empty. Name the firmware in scripts so terminal
 availability and picker cancellation cannot change the result.
 
 #### Migrate JSON readers from 0.2.0
@@ -405,6 +406,12 @@ colors and Unicode marks. `--color always` and `--color never` override automati
 `NO_COLOR=1` disables automatic colors. Cargo may need network access to resolve dependencies.
 
 ## Troubleshoot
+
+If `plfw` cannot start Cargo or probe-rs, the error shows the attempted command, its working
+directory and the operating system error. Check that the directory exists and the executable
+is available on the `PATH` inherited by `plfw`. A desktop app or CI runner can have a different
+`PATH` from your terminal. The displayed command quotes arguments for readability and omits
+environment variables.
 
 | Symptom | Action |
 | --- | --- |

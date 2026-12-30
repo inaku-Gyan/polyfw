@@ -1,5 +1,5 @@
-use std::fmt;
 use std::path::{Path, PathBuf};
+use std::{fmt, io};
 
 use crate::BoxError;
 use crate::process::StageOutput;
@@ -26,7 +26,9 @@ pub enum ErrorKind {
     SelectionWrite,
     Cargo,
     AmbiguousArtifact,
+    /// Cargo could not start. The direct error source is the original [`io::Error`].
     ProcessLaunch,
+    /// A Cargo stage ran and returned an unsuccessful exit status.
     ProcessFailed,
 }
 
@@ -114,6 +116,29 @@ impl Error {
             source: source.into(),
             stage: None,
         }
+    }
+
+    pub(crate) fn from_cargo(source: BoxError) -> Self {
+        // Resolution can propagate an already classified process error through InternalResult.
+        match source.downcast::<Self>() {
+            Ok(error) => *error,
+            Err(source) => Self::new(ErrorKind::Cargo, source),
+        }
+    }
+
+    pub(crate) fn process_launch(
+        command: &str,
+        working_dir: Option<&Path>,
+        source: io::Error,
+    ) -> Self {
+        let directory = working_dir.unwrap_or(Path::new(".")).display();
+        Self::context(
+            ErrorKind::ProcessLaunch,
+            format!(
+                "failed to start `{command}`\n    working directory: {directory}\n    caused by"
+            ),
+            source,
+        )
     }
 
     pub(crate) fn process_failed(

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::cargo::{model::Selection, runner::firmware_elf_path, scope};
 use crate::config::model::Registry;
-use crate::{Error, ErrorKind, Profile, Result};
+use crate::{Error, Profile, Result};
 
 use super::{context::Context, selection::SavedSelection};
 
@@ -136,7 +136,7 @@ impl ProjectInfo {
                     &context.registry.config.local_dependencies,
                     std::slice::from_ref(&selection),
                 )
-                .map_err(|error| Error::new(ErrorKind::Cargo, error))?
+                .map_err(Error::from_cargo)?
                 .into_iter()
                 .next()
                 .expect("one firmware has one platform scope");
@@ -195,6 +195,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::ErrorKind;
 
     #[test]
     fn an_overview_checks_elf_files_without_resolving_the_dependency_graph() {
