@@ -2,6 +2,7 @@ pub(crate) mod local_dependencies;
 pub(crate) mod model;
 pub(crate) mod version;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -153,7 +154,28 @@ impl Registry {
                 return Err(format!("invalid registry name: {name}").into());
             }
         }
+        let mut aliases = BTreeMap::new();
         for (name, command) in &self.commands {
+            for alias in &command.aliases {
+                if !valid_name(alias) {
+                    return Err(format!("command {name} has an invalid alias {alias:?}").into());
+                }
+                if self.commands.contains_key(alias) {
+                    return Err(format!(
+                        "command {name} alias {alias:?} conflicts with command {alias}"
+                    )
+                    .into());
+                }
+                if let Some(owner) = aliases.insert(alias, name) {
+                    if owner == name {
+                        return Err(format!("command {name} has duplicate alias {alias:?}").into());
+                    }
+                    return Err(format!(
+                        "command {name} alias {alias:?} is already used by command {owner}"
+                    )
+                    .into());
+                }
+            }
             if command.program.trim().is_empty() || command.program.contains('\0') {
                 return Err(format!("command {name} has an empty or invalid program").into());
             }

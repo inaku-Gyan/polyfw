@@ -368,9 +368,11 @@ when the local file is invalid. Both configurations use the same saved selection
 ## Project commands
 
 Define a tool once under `[commands.NAME]` and [run it with `plfw exec`](usage.md#run-a-project-command).
-Command names follow the firmware ID naming rules and belong to the whole project. Each command
-starts one program. Use a script for multi-step workflows. Review commands in both configuration
-files before running them.
+Command names and aliases follow the firmware ID naming rules and belong to the whole project.
+Every name and alias must be unique across project commands, including within one command.
+An alias refers to the same command with the same arguments and selection policy.
+Each command starts one program. Use a script for multi-step workflows. Review commands in
+both configuration files before running them.
 
 Use a build that includes `exec` and its [generated schema](#register-the-firmware-targets).
 When adopting a release with this feature, update the
@@ -388,11 +390,13 @@ openocd-target = "target/stm32h7x.cfg"
 pyocd-target = "stm32h723xx"
 
 [commands.size]
+alias = "sz"
 description = "Show the selected image size"
 program = "arm-none-eabi-size"
 args = ["${elf}"]
 
 [commands.flash-openocd]
+alias = ["fo", "ocd"]
 description = "Program, verify and reset with OpenOCD"
 allow-selection-args = true
 program = "openocd"
@@ -405,6 +409,7 @@ args = [
 env.PLFW_ELF = "${elf}"
 
 [commands.flash-pyocd]
+alias = "fp"
 description = "Program with pyOCD"
 allow-selection-args = true
 program = "pyocd"
@@ -423,6 +428,7 @@ The pyOCD `load` example requests no separate post-write verification. Neither e
 | Field | Meaning |
 | --- | --- |
 | `program` | Required executable. A bare name uses `PATH`. Relative paths such as `./tools/pack` start at the project root. |
+| `alias` | Optional string or array of strings. Each alias is a single command name. |
 | `args` | Array of argument strings, empty by default. Each entry remains a single argument after expansion. |
 | `env` | Additional or replacement environment variables with string values. |
 | `working-dir` | Existing directory for the child. Defaults to the project root. Relative values start there, independently of `program`. |
@@ -451,10 +457,13 @@ environment lookup, expression evaluation or recursive substitution.
 
 Use [local overrides](#local-overrides) to change a tool path, add variables in any of the three
 namespaces or define private commands. For example, this `polyfw.local.toml` keeps the shared
-OpenOCD arguments and adds a private image conversion command.
+OpenOCD arguments, replaces both aliases with `burn` and adds a private image conversion
+command. Omit `alias` to inherit all shared aliases or set `alias = []` to clear them.
+The primary name `flash-openocd` remains available in all three cases.
 
 ```toml
 [commands.flash-openocd]
+alias = "burn"
 program = "/opt/openocd/bin/openocd"
 
 [commands.bin]

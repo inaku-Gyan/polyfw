@@ -77,6 +77,72 @@ package = "demo"
 }
 
 #[test]
+fn command_aliases_resolve_once_and_local_overrides_replace_the_whole_list() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(
+        root.join("polyfw.toml"),
+        r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+chip = "chip"
+target = "host-tuple"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+[commands.flash]
+alias = ["ocd", "f"]
+program = "openocd"
+[commands.size]
+alias = "z"
+program = "measure"
+"#,
+    )
+    .unwrap();
+    let local = root.join("polyfw.local.toml");
+    fs::write(
+        &local,
+        "[commands.flash]\nalias = 'burn'\n[commands.size]\nalias = []\n\
+         [commands.private]\nalias = ['f', 'my-2']\nprogram = 'mine'",
+    )
+    .unwrap();
+
+    let shared = Project::open_with(root, LocalConfig::Ignore).unwrap();
+    let commands = shared.commands().collect::<Vec<_>>();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0].name, "flash");
+    assert_eq!(commands[0].aliases, ["ocd", "f"]);
+    assert_eq!(commands[1].aliases, ["z"]);
+    let prepare = |project: &Project, name: &str| {
+        project.prepare_command(CommandRequest::new(name), Options::default())
+    };
+    for name in ["flash", "ocd", "f"] {
+        assert_eq!(prepare(&shared, name).unwrap().get_program(), "openocd");
+    }
+    let project = Project::open(root).unwrap();
+    for (name, program) in [
+        ("flash", "openocd"),
+        ("burn", "openocd"),
+        ("f", "mine"),
+        ("my-2", "mine"),
+        ("size", "measure"),
+    ] {
+        assert_eq!(prepare(&project, name).unwrap().get_program(), program);
+    }
+    for name in ["ocd", "z", "bur", "BURN"] {
+        let error = prepare(&project, name).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::UnknownCommand);
+    }
+    fs::write(&local, "[commands.size]\nalias = 'ocd'").unwrap();
+    let error = Project::open(root).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Configuration);
+    for part in ["polyfw.local.toml", "size", "flash", "ocd"] {
+        assert!(error.to_string().contains(part), "{error}");
+    }
+}
+
+#[test]
 fn preparing_a_command_only_picks_when_allowed_and_resolves_the_inherited_working_directory() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

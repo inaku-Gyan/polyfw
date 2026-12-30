@@ -895,12 +895,41 @@ env.FROM_LOCAL = "${vars.tool}"
 }
 
 #[test]
+fn command_aliases_are_unique_across_all_project_commands() {
+    let fixture = Fixture::new("invalid-aliases");
+    for (value, expected) in [
+        ("''", "invalid alias"),
+        ("'Bad'", "invalid alias"),
+        ("['ok', 'bad--name']", "invalid alias"),
+        ("'with arguments'", "invalid alias"),
+        ("'self'", "conflicts with command self"),
+        ("'other'", "conflicts with command other"),
+        ("['dup', 'dup']", "duplicate alias"),
+        ("'taken'", "command other"),
+    ] {
+        fixture.commands(&format!(
+            "[commands.self]\nprogram = 'tool'\nalias = {value}\n\
+             [commands.other]\nprogram = 'tool'\nalias = 'taken'"
+        ));
+        let output = fixture.command().args(["exec", "--list"]).output().unwrap();
+        assert!(!output.status.success(), "{value}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("self") && error.contains(expected),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn command_configuration_rejects_invalid_definitions_before_execution() {
     let fixture = Fixture::new("invalid-commands");
     for extra in [
         "[commands.demo]\nargs = ['hello']",
         "[commands.demo]\nprogram = '  '",
         "[commands.demo]\nprogram = 'tool'\nsteps = []",
+        "[commands.demo]\nprogram = 'tool'\nalias = 1",
+        "[commands.demo]\nprogram = 'tool'\nalias = ['ok', 2]",
         "[commands.demo]\nprogram = 'tool'\nenv.'a=b' = 'a'",
         "[commands.Bad]\nprogram = 'tool'",
         "[vars]\nkey = 1",

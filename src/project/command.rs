@@ -13,7 +13,10 @@ use super::{Artifact, CargoScope, FirmwareChoice, Options, Project};
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct CommandSummary<'a> {
+    /// Primary name under `[commands]`.
     pub name: &'a str,
+    /// Alternative names in declaration order, after applying local overrides.
+    pub aliases: &'a [String],
     pub description: Option<&'a str>,
     pub allow_selection_args: bool,
 }
@@ -21,6 +24,7 @@ pub struct CommandSummary<'a> {
 /// Inputs to [`Project::prepare_command`]. Selection overrides require the command's opt-in.
 #[derive(Clone, Copy, Debug)]
 pub struct CommandRequest<'a> {
+    /// An exact project command name or alias.
     pub name: &'a str,
     pub choice: FirmwareChoice<'a>,
     pub profile: Option<&'a Profile>,
@@ -41,7 +45,7 @@ impl<'a> CommandRequest<'a> {
 }
 
 impl Project {
-    /// Lists named commands in name order, including private local commands.
+    /// Lists each command once in primary name order, including private local commands.
     pub fn commands(&self) -> impl ExactSizeIterator<Item = CommandSummary<'_>> {
         self.context
             .registry
@@ -49,12 +53,13 @@ impl Project {
             .iter()
             .map(|(name, command)| CommandSummary {
                 name,
+                aliases: &command.aliases,
                 description: command.description.as_deref(),
                 allow_selection_args: command.allow_selection_args,
             })
     }
 
-    /// Expands a configured command without spawning it. The caller can append literal
+    /// Expands a configured command by name or alias without spawning it. The caller can append literal
     /// arguments with [`Command::args`] and launch the process with [`Command::status`].
     /// A requested selection save commits during preparation unless `dry_run` is set.
     pub fn prepare_command(
@@ -62,11 +67,14 @@ impl Project {
         request: CommandRequest<'_>,
         options: Options<'_>,
     ) -> Result<Command> {
-        let config = self
-            .context
-            .registry
-            .commands
+        let commands = &self.context.registry.commands;
+        let config = commands
             .get(request.name)
+            .or_else(|| {
+                commands
+                    .values()
+                    .find(|command| command.aliases.iter().any(|alias| alias == request.name))
+            })
             .ok_or_else(|| {
                 Error::new(
                     ErrorKind::UnknownCommand,

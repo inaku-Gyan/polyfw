@@ -67,7 +67,7 @@ pub(crate) struct Registry {
     /// Literal string values available as `${vars.NAME}` in command templates.
     #[serde(default)]
     pub(crate) vars: BTreeMap<String, String>,
-    /// Commands available to `plfw exec NAME`. Only explicit execution starts a command.
+    /// Project commands available by name or alias through `plfw exec NAME`.
     #[serde(default)]
     #[schemars(extend("propertyNames" = {"type": "string", "pattern": REGISTRY_NAME_PATTERN}))]
     pub(crate) commands: BTreeMap<String, CommandConfig>,
@@ -94,6 +94,11 @@ pub(crate) struct Registry {
 pub(crate) struct CommandConfig {
     /// Optional description shown by `plfw exec --list`.
     pub(crate) description: Option<String>,
+    /// One alias or an array of aliases. Names and aliases must be unique across project
+    /// commands. A local override replaces all aliases. Use an empty array to clear them.
+    #[serde(default, rename = "alias", deserialize_with = "deserialize_aliases")]
+    #[schemars(schema_with = "alias_schema")]
+    pub(crate) aliases: Vec<String>,
     /// Executable name on PATH or path relative to the project root or absolute.
     pub(crate) program: String,
     /// Each string supplies one argument. No shell splitting or quoting is applied.
@@ -108,6 +113,28 @@ pub(crate) struct CommandConfig {
     /// By default a template needing firmware data requires a saved selection.
     #[serde(default)]
     pub(crate) allow_selection_args: bool,
+}
+
+fn deserialize_aliases<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "a command alias or an array of aliases")]
+    enum Aliases {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Aliases::deserialize(deserializer)? {
+        Aliases::One(name) => vec![name],
+        Aliases::Many(names) => names,
+    })
+}
+
+fn alias_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let name = serde_json::json!({"type": "string", "pattern": REGISTRY_NAME_PATTERN});
+    schemars::json_schema!({
+        "oneOf": [name, {"type": "array", "items": name, "uniqueItems": true}]
+    })
 }
 
 /// Project-wide checking and editor settings.

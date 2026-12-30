@@ -6,7 +6,7 @@
   "type": "object",
   "properties": {
     "commands": {
-      "description": "Commands available to `plfw exec NAME`. Only explicit execution starts a command.",
+      "description": "Project commands available by name or alias through `plfw exec NAME`.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/definitions/CommandConfig"
@@ -62,6 +62,23 @@
       "description": "One process launched directly from the project, with single-pass template expansion.",
       "type": "object",
       "properties": {
+        "alias": {
+          "description": "One alias or an array of aliases. Names and aliases must be unique across project\ncommands. A local override replaces all aliases. Use an empty array to clear them.",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "uniqueItems": true
+            }
+          ]
+        },
         "allow-selection-args": {
           "description": "Accept firmware, profile and --select arguments and allow an interactive firmware picker.\nBy default a template needing firmware data requires a saved selection.",
           "type": "boolean"
