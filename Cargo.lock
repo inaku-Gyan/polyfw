@@ -459,6 +459,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "strsim",
  "tempfile",
  "toml",
 ]

@@ -7,7 +7,8 @@ The commands below use its `led-demo` and `buzzer-demo` firmware targets, which 
 
 ## Command overview
 
-Run `plfw help COMMAND` for the installed version's arguments and examples.
+Run `plfw help COMMAND` for a built-in command's arguments and examples.
+Use `plfw exec --list` to discover [project commands and aliases](#run-a-project-command).
 
 | Command | Purpose | Aliases |
 | --- | --- | --- |
@@ -306,18 +307,19 @@ shows registered firmware sharing the directories; it does not establish an isol
 
 ## Run a project command
 
-Use `plfw exec` (alias `x`) to run one tool with values from the project and selection.
-With the [example commands](configuration.md#project-commands) installed in `polyfw.toml`, try
-these commands from the project root.
+Run a configured tool by name or alias with `plfw NAME`, `plfw exec NAME` or `plfw x NAME`.
+All three forms use the same arguments, templates and selection rules. With the
+[example commands](configuration.md#project-commands) in `polyfw.toml`, try these commands
+from the project root.
 
 ```sh
 plfw exec --list
 plfw select led-demo --release
 plfw build
-plfw exec size
-plfw x size -- --format=sysv
-plfw exec flash-openocd led-demo --release --dry-run
-plfw exec flash-pyocd --dry-run
+plfw size
+plfw sz -- --format=sysv
+plfw fo led-demo -r --dry-run
+plfw x fp --dry-run
 ```
 
 Removing `--dry-run` from either flash example lets that tool program the connected board.
@@ -326,6 +328,18 @@ and the working directory. It resolves templates, including environment values, 
 the same Cargo and image checks. It skips process launch and writes no selection or editor
 files, even with `--select`. Launch-time errors such as a missing executable can still occur.
 The preview omits environment values. Arguments appear in full, so keep secrets out of them.
+
+`plfw exec --list` shows one entry per command in name order, with aliases in declaration
+order. Built-in names and aliases always take priority, even when their arguments are invalid.
+The list marks each conflicting name or alias as `(exec only)`. For example, if a project
+defines `flash` with aliases `f` and `burn`, `plfw f` runs the built-in flash command.
+Use `plfw burn`, `plfw exec flash` or `plfw x f` for the project's command.
+
+Names must match exactly. An unknown name never launches a suggested command or a program
+from `PATH`. A direct call with an unknown name exits with status 2. Explicit `exec` or `x`
+looks only at project names and aliases and exits with status 1 for an unknown name.
+`plfw fo --help` shows generic `exec` help without opening the project. Use
+`plfw fo -- --help` to append `--help` to the configured tool's arguments.
 
 Named commands append arguments after `--` verbatim. To run a one-off command, omit the name
 and supply the program after `--`. In that form the program and all arguments are templates.

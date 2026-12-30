@@ -367,14 +367,14 @@ when the local file is invalid. Both configurations use the same saved selection
 
 ## Project commands
 
-Define a tool once under `[commands.NAME]` and [run it with `plfw exec`](usage.md#run-a-project-command).
+Define a tool once under `[commands.NAME]` and [run it by name or alias](usage.md#run-a-project-command).
 Command names and aliases follow the firmware ID naming rules and belong to the whole project.
 Every name and alias must be unique across project commands, including within one command.
 An alias refers to the same command with the same arguments and selection policy.
 Each command starts one program. Use a script for multi-step workflows. Review commands in
 both configuration files before running them.
 
-Use a build that includes `exec` and its [generated schema](#register-the-firmware-targets).
+Use a build that supports command aliases and its [generated schema](#register-the-firmware-targets).
 When adopting a release with this feature, update the
 [configuration version declarations](#configuration-compatibility) accordingly.
 

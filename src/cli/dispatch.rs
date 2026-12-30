@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use polyfw::{
-    Check, FirmwareChoice, FirmwareTarget, InfoQuery, LocalConfig, Options, OutputMode,
+    Check, ErrorKind, FirmwareChoice, FirmwareTarget, InfoQuery, LocalConfig, Options, OutputMode,
     PickRequest, ProgressEvent, Project, SavedSelection,
 };
 
@@ -58,7 +58,16 @@ pub(crate) fn run(task: Task, root: Option<&Path>, no_local: bool, ui: &Ui) -> R
     };
     let project = match root {
         Some(root) => Project::open_with(directory.join(root), local)?,
-        None => Project::discover_with(directory, local)?,
+        None => match Project::discover_with(directory, local) {
+            Err(error)
+                if error.kind() == ErrorKind::ProjectRoot
+                    && let Task::Exec(args) = &task
+                    && let Some(unknown) = &args.direct =>
+            {
+                unknown.exit()
+            }
+            result => result?,
+        },
     };
     run_project(&project, task, ui)
 }
@@ -85,7 +94,7 @@ fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {
         .with_progress(&mut progress)
         .on_selection_saved(&mut saved);
     match task {
-        Task::Exec(args) => return crate::exec::run(project, args, options),
+        Task::Exec(args) => return crate::exec::run(project, args, options, ui),
         Task::Info { firmware, json } => {
             let query = match &firmware {
                 None => InfoQuery::Overview,

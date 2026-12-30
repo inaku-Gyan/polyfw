@@ -656,6 +656,172 @@ fn resetting_needs_no_cargo_unless_saving_an_enabled_debug_configuration() {
 }
 
 #[test]
+fn direct_and_explicit_commands_share_selection_globals_and_literal_arguments() {
+    let fixture = Fixture::new("direct");
+    fixture.commands(
+        r#"
+[commands.flash-openocd]
+alias = ["fo", "ocd"]
+program = "shared"
+allow-selection-args = true
+args = ["${firmware.id}/${profile}"]
+[commands.size]
+alias = "sz"
+program = "measure"
+"#,
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        "[commands.flash-openocd]\nprogram = 'local'\n[commands.only-here]\nalias = 'mine'\nprogram = 'private'",
+    )
+    .unwrap();
+    let preview = |prefix: &[&str]| {
+        let output = fixture
+            .command()
+            .current_dir(fixture.root.join("tools"))
+            .args(prefix)
+            .args([
+                "firmware",
+                "-r",
+                "-s",
+                "--dry-run",
+                "--",
+                "--no-local",
+                "--project-root",
+                "missing",
+                "${elf}",
+                "--help",
+            ])
+            .output()
+            .unwrap();
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let expected = preview(&["exec", "flash-openocd"]);
+    assert!(expected.contains("program = \"local\""));
+    assert!(expected.contains(
+        r#"["firmware/release", "--no-local", "--project-root", "missing", "${elf}", "--help"]"#
+    ));
+    for prefix in [
+        &["flash-openocd"][..],
+        &["fo"],
+        &["x", "ocd"],
+        &["--project-root", "fo", "fo", "--project-root=.."],
+        &["--color=never", "--project-root", "..", "ocd"],
+    ] {
+        assert_eq!(preview(prefix), expected);
+    }
+    assert!(!fixture.root.join(".polyfw-state").exists());
+    for args in [["fo", "--no-local"], ["--no-local", "ocd"]] {
+        assert!(preview(&args).contains("program = \"shared\""));
+    }
+    let output = fixture.command().args(["sz", "firmware"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("allow-selection-args"));
+    succeeded(
+        &fixture
+            .command()
+            .args(["mine", "--dry-run"])
+            .output()
+            .unwrap(),
+    );
+    let output = fixture
+        .command()
+        .args(["mine", "--no-local"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn builtin_names_aliases_and_help_take_priority_even_when_arguments_are_invalid() {
+    let fixture = Fixture::new("direct-builtins");
+    fixture.commands(
+        r#"
+[commands.flash]
+alias = ["f", "burn", "download"]
+description = "Use a project tool"
+program = "custom"
+[commands.help]
+program = "another"
+[commands.size]
+alias = "sz"
+program = "measure"
+[commands.x]
+alias = "exec"
+program = "other"
+"#,
+    );
+    let run = |args: &[&str]| {
+        let output = fixture.command().args(args).output().unwrap();
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        run(&["x", "--list"]),
+        "flash (exec only) [aliases: f (exec only), burn, download (exec only)]\n    Use a project tool\n\
+         help (exec only)\nsize [aliases: sz]\nx (exec only) [aliases: exec (exec only)]\n"
+    );
+    assert!(run(&["help"]).contains("plfw exec --list"));
+    assert!(run(&["help", "flash"]).contains("plfw flash"));
+    let preview = run(&["burn", "--dry-run"]);
+    assert!(preview.contains("custom"));
+    for name in ["flash", "f", "download"] {
+        assert_eq!(run(&["x", name, "--dry-run"]), preview);
+        let output = fixture
+            .command()
+            .args([name, "--dry-run"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("plfw flash"));
+    }
+    assert!(run(&["exec", "help", "--dry-run"]).contains("another"));
+    assert!(run(&["exec", "x", "--dry-run"]).contains("other"));
+    for args in [["help", "burn"], ["--", "burn"], ["--", "flash"]] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
+    }
+}
+
+#[test]
+fn direct_command_help_and_typos_respect_project_boundaries() {
+    let fixture = Fixture::new("direct-errors");
+    let error = |args: &[&str], code| {
+        let output = fixture.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
+        assert!(output.stdout.is_empty());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let outside = error(&["buid"], 2);
+    assert!(outside.contains("build") && !outside.contains("polyfw.toml"));
+    fixture.commands("[commands.flash-openocd]\nalias = 'program-board'\nprogram = 'tool'\n");
+    assert!(error(&["buid"], 2).contains("build"));
+    assert!(!error(&["exec", "buid"], 1).contains("build"));
+    assert!(error(&["flash-opencd"], 2).contains("flash-openocd"));
+    for (args, code) in [(vec!["prgram-board"], 2), (vec!["x", "prgram-board"], 1)] {
+        assert!(error(&args, code).contains("program-board"));
+    }
+    for name in ["program", "zzzzzz", "plfw", "cargo"] {
+        assert!(error(&[name], 2).contains("plfw exec --list"));
+    }
+    fs::write(fixture.root.join("polyfw.toml"), "invalid [").unwrap();
+    assert!(error(&["program-board"], 1).contains("polyfw.toml"));
+    assert!(error(&["help", "program-board"], 2).contains("unrecognized subcommand"));
+    let help = |args: &[&str]| {
+        let output = fixture.command().args(args).output().unwrap();
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(help(&["--help"]).contains("plfw <COMMAND>"));
+    assert_eq!(
+        help(&["program-board", "--help"]),
+        help(&["exec", "program-board", "--help"])
+    );
+}
+
+#[test]
 fn listing_and_expanding_project_commands_ignore_cargo_and_broken_selection() {
     let fixture = Fixture::new("exec-project");
     fixture.commands(
@@ -812,6 +978,7 @@ args = [
 #[cfg(unix)]
 #[test]
 fn exec_preserves_argument_boundaries_environment_cwd_and_child_status() {
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new("exec-child");
     let root = fixture.root.canonicalize().unwrap();
@@ -833,6 +1000,7 @@ exit 37
 tool = "show args"
 dir = "work area"
 [commands.show]
+alias = "shw"
 program = "./tools/${vars.tool}"
 args = ["should be replaced"]
 working-dir = "${vars.dir}"
@@ -877,6 +1045,18 @@ env.FROM_LOCAL = "${vars.tool}"
             "other",
         ]
     );
+    let direct = fixture
+        .command()
+        .args(["shw", "--", "--help"])
+        .arg(std::ffi::OsStr::from_bytes(b"raw-\xff"))
+        .output()
+        .unwrap();
+    assert_eq!(direct.status.code(), Some(37), "{direct:?}");
+    assert!(direct.stdout.ends_with(b"--help\0raw-\xff\0"));
+    assert_eq!(direct.stderr, b"child stderr\n");
+    let unknown = fixture.command().arg("show args").output().unwrap();
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(unknown.stdout.is_empty());
     let inline = fixture
         .command()
         .args(["exec", "--", "${vars.tool}", "${vars.dir}", "$${elf}"])

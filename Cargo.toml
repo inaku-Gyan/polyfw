@@ -31,7 +31,7 @@ pkg-fmt = "zip"
 
 [features]
 default = ["cli"]
-cli = ["dep:clap", "dep:comfy-table", "dep:ctrlc", "dep:dialoguer"]
+cli = ["dep:clap", "dep:comfy-table", "dep:ctrlc", "dep:dialoguer", "dep:strsim"]
 
 [[bin]]
 name = "plfw"
@@ -48,6 +48,7 @@ schemars = "1.2"
 semver = "1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+strsim = { version = "0.11", optional = true }
 tempfile = "3"
 toml = "1.1"
 

@@ -224,7 +224,13 @@ the whole managed launch file; its entries have no build task and share the ELF 
 
 `Project::commands` lists each configured command once, with its aliases in declaration order.
 `Project::prepare_command` accepts an exact primary name or alias. Configuration validation
-ensures each spelling identifies one project command. `Project::prepare_command` and
+ensures each spelling identifies one project command. The CLI reserves built-in names and
+aliases for direct calls. An unknown top-level name goes through the same argument parser
+as `exec NAME`, preserving global options and literal arguments after `--`. Only a validated
+project command can execute through this path. See [Usage](usage.md#run-a-project-command)
+for name conflicts and help.
+
+`Project::prepare_command` and
 `Project::prepare_inline_command` return a `std::process::Command` that the caller can inspect,
 extend with literal arguments or launch. Preparing a named command with a save request commits
 the selection before the caller launches the process. `CommandRequest::dry_run` simulates that

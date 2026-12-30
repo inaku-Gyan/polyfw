@@ -20,7 +20,13 @@ use polyfw::Profile;
     name = "plfw",
     bin_name = "plfw",
     version,
-    after_long_help = "Project and selection:
+    after_help = "Run a project command with plfw <COMMAND>. List names and aliases with plfw exec --list.",
+    after_long_help = "Project commands:
+  plfw <COMMAND> [OPTIONS]    Run a configured command or alias
+  plfw exec --list            List configured commands and aliases
+  Built-in names and aliases take priority. Use plfw exec <COMMAND> for conflicts.
+
+Project and selection:
   Find polyfw.toml in the current directory or an ancestor, or pass --project-root DIR.
   Pass FIRMWARE for one invocation, or omit it to use the saved firmware and profile.
   If no firmware is saved, choose interactively; invalid saved state is an error.
@@ -108,11 +114,40 @@ impl Cli {
         } else {
             ColorChoice::Never
         });
-        let matches = command
-            .try_get_matches_from_mut(args)
-            .unwrap_or_else(|error| error.exit());
-        let cli = Self::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+        let cli = Self::parse_args(&mut command, args).unwrap_or_else(|error| error.exit());
         (cli, command)
+    }
+
+    fn parse_args(command: &mut Command, mut args: Vec<OsString>) -> Result<Self, clap::Error> {
+        let error = match command.try_get_matches_from_mut(&args) {
+            Ok(matches) => return Self::from_arg_matches(&matches),
+            Err(error) if error.kind() == clap::error::ErrorKind::InvalidSubcommand => error,
+            Err(error) => return Err(error),
+        };
+        // Ask clap where the unknown top-level name starts, even if a global option
+        // has the same value. External subcommands capture every following argument.
+        let Some(index) = Self::external_command_index(&args) else {
+            return Err(error);
+        };
+        args.insert(index, "exec".into());
+        let matches = command.try_get_matches_from_mut(args)?;
+        let mut cli = Self::from_arg_matches(&matches)?;
+        let Some(Task::Exec(exec)) = &mut cli.command else {
+            return Err(error);
+        };
+        exec.direct = Some(error);
+        Ok(cli)
+    }
+
+    fn external_command_index(args: &[OsString]) -> Option<usize> {
+        let matches = Self::command()
+            .allow_external_subcommands(true)
+            .try_get_matches_from(args)
+            .ok()?;
+        let (_, external) = matches.subcommand()?;
+        let tail = external.try_get_raw("").ok()??;
+        let index = args.len() - tail.len() - 1;
+        (!args[..index].iter().any(|arg| arg == "--")).then_some(index)
     }
 }
 
@@ -199,7 +234,11 @@ impl ProfileArgs {
     .multiple(true)
     .requires("name")))]
 pub(crate) struct ExecArgs {
-    /// List configured commands and descriptions without resolving a firmware.
+    // For direct calls, retain clap's original diagnostic for use outside a project.
+    #[arg(skip)]
+    pub(crate) direct: Option<clap::Error>,
+
+    /// List configured commands, aliases and descriptions without resolving a firmware.
     #[arg(long, conflicts_with_all = ["name", "selection_args", "trailing", "dry_run"])]
     pub(crate) list: bool,
 
@@ -207,7 +246,7 @@ pub(crate) struct ExecArgs {
     #[arg(long)]
     pub(crate) dry_run: bool,
 
-    /// Command name from polyfw.toml or polyfw.local.toml.
+    /// Command name or alias from polyfw.toml or polyfw.local.toml.
     #[arg(required_unless_present_any = ["list", "trailing"])]
     pub(crate) name: Option<String>,
 
@@ -552,6 +591,9 @@ pub(crate) enum Task {
     /// Use ${elf} for an existing, checked image or ${elf-path} for its expected path.
     /// Neither form builds. Quote templates to protect them from your calling shell.
     ///
+    /// Use plfw NAME for any project name or alias that is not a built-in command or alias.
+    /// Names marked "exec only" by --list require plfw exec NAME or plfw x NAME.
+    ///
     /// Only named commands with allow-selection-args = true accept a firmware, profile
     /// or --select. Other commands needing firmware data require a saved selection.
     /// After --, named commands append literal arguments. Without NAME, the program
@@ -563,6 +605,7 @@ pub(crate) enum Task {
         after_long_help = "Examples:
   plfw exec --list
   plfw exec flash-openocd led-demo --release --dry-run
+  plfw fo led-demo -r --dry-run
   plfw x size -- --format=sysv
   plfw exec -- arm-none-eabi-size '${elf}'"
     )]
@@ -683,6 +726,46 @@ mod tests {
                 .is_none()
         );
         assert!(Cli::try_parse_from(["plfw", "info", "--project-root"]).is_err());
+    }
+
+    #[test]
+    fn direct_names_use_exec_parsing_without_changing_builtin_errors() {
+        let parse = |args: &[&str]| {
+            let args = args.iter().map(OsString::from).collect();
+            Cli::parse_args(&mut Cli::command(), args)
+        };
+        let cli = parse(&[
+            "plfw",
+            "--no-local",
+            "fo",
+            "--profile=check",
+            "-s",
+            "led-demo",
+            "--",
+            "f",
+            "--release",
+        ])
+        .unwrap();
+        assert!(cli.no_local);
+        let Some(Task::Exec(args)) = cli.command else {
+            panic!("expected a named project command")
+        };
+        assert!(args.direct.is_some() && args.select);
+        assert_eq!(args.name.as_deref(), Some("fo"));
+        assert_eq!(args.firmware.as_deref(), Some("led-demo"));
+        assert_eq!(args.profile.explicit().unwrap().name(), "check");
+        assert_eq!(args.trailing, ["f", "--release"]);
+        for invalid in [
+            ["plfw", "fo", "--list"],
+            ["plfw", "fo", "--all-firmwares"],
+            ["plfw", "fo", "--unknown"],
+            ["plfw", "build", "--dry-run"],
+            ["plfw", "f", "--dry-run"],
+            ["plfw", "help", "fo"],
+            ["plfw", "--", "fo"],
+        ] {
+            assert!(parse(&invalid).is_err(), "{invalid:?}");
+        }
     }
 
     #[test]
