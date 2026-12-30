@@ -31,7 +31,9 @@ terminal progress, JSON encoding, exit codes and the `probe-rs` subprocess lifec
 library queries to obtain the firmware, chip and ELF for hardware actions.
 
 `Project::open` reads and validates configuration at an exact root. `Project::discover` opens
-the nearest registry from a given directory. The project keeps a configuration snapshot.
+the nearest registry from a given directory. Both include adjacent [local overrides](configuration.md#local-overrides).
+Use `Project::open_with` or `Project::discover_with` with `LocalConfig::Ignore` to skip that file.
+The project keeps a configuration snapshot.
 Firmware and platform lists are available from that snapshot. Operations resolve Cargo context
 on demand. Reopen the project to read configuration edits.
 
@@ -56,13 +58,16 @@ ancestor containing polyfw.toml; an invalid selected project fails without fallb
 `init` runs before loading configuration and uses the exact current/explicit existing directory.
 It reserves `polyfw.toml` by exclusive creation before preparing the
 [local state ignore file](configuration.md#initialize-a-configuration) and writing the template
-with release constants. On failure it rolls back newly created paths. It needs no Cargo or
+with release constants. The last operation adds the local configuration ignore rule to the
+root ignore file if necessary. On failure it rolls back newly created paths. It needs no Cargo or
 hardware context.
 
 Loading has two stages:
 
 1. Configuration preflight and strict model parsing validate versions, IDs, platform references,
-   directory strings and dependency patterns.
+   directory strings and dependency patterns. Only `polyfw.toml` participates in discovery.
+   Local overrides merge into the validated source tables before a second strict parse. This
+   keeps omitted local fields from introducing defaults that overwrite shared values.
 2. Cargo resolution independently resolves each Firmware's inherited directories, invokes metadata
    there, discovers workspace membership/binaries, and records Cargo's effective output paths.
 

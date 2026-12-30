@@ -5,6 +5,39 @@ use serde::{Deserialize, Serialize};
 
 const REGISTRY_NAME_PATTERN: &str = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$";
 
+pub(super) const VERSION_FIELDS: [&str; 2] = ["config-version", "min-polyfw-version"];
+
+// A local file supplies only the fields it replaces. Keep their types and descriptions
+// in sync with the registry without maintaining a second set of partial model types.
+pub(super) fn local_schema(schema: &mut schemars::Schema) {
+    fn partial(schema: &mut schemars::Schema) {
+        for key in ["required", "minProperties", "default"] {
+            schema.remove(key);
+        }
+        schemars::transform::transform_subschemas(&mut partial, schema);
+    }
+    partial(schema);
+    schema.insert(
+        "$id".into(),
+        concat!(
+            "https://raw.githubusercontent.com/inaku-Gyan/polyfw/v",
+            env!("CARGO_PKG_VERSION"),
+            "/assets/polyfw.local.schema.json"
+        )
+        .into(),
+    );
+    schema.insert("title".into(), "polyfw local overrides".into());
+    schema.insert("description".into(),
+        "Optional overrides for polyfw.toml. Platform and firmware IDs must already exist in the project.".into());
+    let fields = schema
+        .get_mut("properties")
+        .and_then(|v| v.as_object_mut())
+        .expect("registry schema has properties");
+    for key in VERSION_FIELDS {
+        fields.remove(key);
+    }
+}
+
 /// Project configuration for registered embedded firmware.
 /// Cargo metadata additionally validates firmware workspace membership and binary targets at runtime.
 #[derive(Clone, Debug, Deserialize, JsonSchema)]

@@ -64,6 +64,10 @@ pub(crate) struct Cli {
     )]
     pub(crate) project_root: Option<PathBuf>,
 
+    /// Ignore polyfw.local.toml for this invocation. Saved selection is still shared.
+    #[arg(long, global = true)]
+    pub(crate) no_local: bool,
+
     /// Choose automatic colors, always-on colors or plain output.
     #[arg(
         long,
@@ -232,7 +236,8 @@ pub(crate) enum Task {
     /// Write in the current directory, or the existing directory named by
     /// --project-root, without searching ancestors. Refuse to overwrite any existing
     /// polyfw.toml. Create .polyfw-state/.gitignore with a single * pattern, or use
-    /// a regular file that already exists there. Print the paths created.
+    /// a regular file that already exists there. Add /polyfw.local.toml to the
+    /// project .gitignore if missing. Print the affected paths.
     /// Edit the TODO values before running plfw info to validate the project.
     /// Runs without project configuration, external tools, network access or prompts.
     #[command(
@@ -511,6 +516,9 @@ pub(crate) enum Task {
     /// Its $id points to the exact package version's Git tag, including prerelease suffixes.
     /// Works without a project, Rust installation or hardware tools.
     Schema {
+        /// Generate the schema for partial overrides in polyfw.local.toml.
+        #[arg(long)]
+        local: bool,
         /// Write to FILE instead of stdout; relative paths start at the current directory.
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,

@@ -26,7 +26,7 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `verify` | Check formatting, run Clippy, then run host tests | `v` |
 | `lock` | Synchronize Cargo lockfiles | |
 | `clean` | Remove firmware artifacts | |
-| `schema` | Print or write the project configuration's JSON Schema | |
+| `schema` | Print or write the project or local override JSON Schema | |
 
 `plfw` does not forward arbitrary Cargo arguments. Define targets, features and profiles in the
 consuming project, or invoke Cargo directly when an operation needs different flags.
@@ -43,6 +43,11 @@ plfw --project-root /path/to/firmware-demos info
 `--project-root` is global and can appear before or after the command. Relative values start
 at the caller's working directory; the last explicit value wins. An invalid explicit root or
 the nearest invalid configuration fails instead of falling back to another project.
+
+Project commands apply [local overrides](configuration.md#local-overrides) from the selected
+root by default. Pass the global `--no-local` flag to skip that file, for example
+`plfw --no-local build led-demo`. This still reads the same saved selection. Saving and clearing
+use the active configuration's VS Code policy, so check it before bypassing an editor override.
 
 `init` uses the exact current directory or explicit root without searching ancestors. See
 [configuration initialization](configuration.md#initialize-a-configuration) for its creation rules.

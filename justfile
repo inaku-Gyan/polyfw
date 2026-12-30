@@ -8,9 +8,10 @@ help:
 run *args:
     cargo run --locked -- "$@"
 
-# Regenerate assets/polyfw.schema.json from the current Rust model.
+# Regenerate both configuration schemas from the current Rust model.
 schema:
     just run schema --output assets/polyfw.schema.json
+    just run schema --local --output assets/polyfw.local.schema.json
 
 # Check formatting, Clippy and tests.
 check:

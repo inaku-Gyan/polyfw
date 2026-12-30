@@ -10,7 +10,7 @@ pub(crate) const MIN_SUPPORTED_CONFIG_VERSION: &str = "0.3.0";
 /// Conservative authoring guidance; raise when new configurations need a newer CLI.
 pub(crate) const MIN_REQUIRED_CLI_VERSION: &str = "0.3.0";
 
-pub(crate) fn preflight(source: &str, path: &Path) -> Result<()> {
+pub(crate) fn preflight(source: &str, path: &Path) -> Result<toml::Table> {
     let document: toml::Table = toml::from_str(source)
         .map_err(|error| format!("invalid registry {}: {error}", path.display()))?;
     let declaration_error = |reason: String| -> BoxError {
@@ -39,7 +39,7 @@ pub(crate) fn preflight(source: &str, path: &Path) -> Result<()> {
         declared("min-polyfw-version")?,
         path,
     )?;
-    Ok(())
+    Ok(document)
 }
 
 pub(crate) fn check(config: &str, minimum_cli: &str, path: &Path) -> Result<()> {

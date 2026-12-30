@@ -10,13 +10,36 @@ use local_dependencies::LocalDependencies;
 use model::Registry;
 
 pub(crate) const REGISTRY_FILE: &str = "polyfw.toml";
+pub(crate) const LOCAL_FILE: &str = "polyfw.local.toml";
+
+/// Whether to apply the optional `polyfw.local.toml` beside the project configuration.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LocalConfig {
+    #[default]
+    Load,
+    Ignore,
+}
 
 /// Generates the JSON Schema for this release's project configuration.
 pub fn configuration_schema() -> Result<String> {
-    let schema = schemars::generate::SchemaSettings::draft07()
+    schema_source(&registry_schema())
+}
+
+/// Generates the JSON Schema for partial overrides in `polyfw.local.toml`.
+pub fn local_configuration_schema() -> Result<String> {
+    let mut schema = registry_schema();
+    model::local_schema(&mut schema);
+    schema_source(&schema)
+}
+
+fn registry_schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft07()
         .into_generator()
-        .into_root_schema_for::<Registry>();
-    serde_json::to_string_pretty(&schema)
+        .into_root_schema_for::<Registry>()
+}
+
+fn schema_source(schema: &schemars::Schema) -> Result<String> {
+    serde_json::to_string_pretty(schema)
         .map(|source| format!("{source}\n"))
         .map_err(|error| Error::new(ErrorKind::Configuration, error))
 }
@@ -27,8 +50,14 @@ pub fn write_configuration_schema(path: impl AsRef<Path>) -> Result<()> {
         .map_err(|error| Error::new(ErrorKind::Configuration, error))
 }
 
+/// Writes the local override schema, creating its parent directories as needed.
+pub fn write_local_configuration_schema(path: impl AsRef<Path>) -> Result<()> {
+    crate::files::replace(path.as_ref(), local_configuration_schema()?.as_bytes())
+        .map_err(|error| Error::new(ErrorKind::Configuration, error))
+}
+
 impl Registry {
-    pub(crate) fn load(root: &Path) -> Result<Self> {
+    pub(crate) fn load(root: &Path, local: LocalConfig) -> Result<Self> {
         let path = root.join(REGISTRY_FILE);
         let source = fs::read_to_string(&path).map_err(|error| {
             Error::context(
@@ -37,7 +66,7 @@ impl Registry {
                 error,
             )
         })?;
-        version::preflight(&source, &path)
+        let document = version::preflight(&source, &path)
             .map_err(|error| Error::new(ErrorKind::Configuration, error))?;
         let registry: Self = toml::from_str(&source).map_err(|error| {
             Error::context(
@@ -49,6 +78,55 @@ impl Registry {
         registry
             .validate_structure(root)
             .map_err(|error| Error::new(ErrorKind::Configuration, error))?;
+        if local == LocalConfig::Ignore {
+            return Ok(registry);
+        }
+        let path = root.join(LOCAL_FILE);
+        let overrides = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(registry),
+            Err(error) => {
+                return Err(Error::context(
+                    ErrorKind::Configuration,
+                    format!("could not read {}", path.display()),
+                    error,
+                ));
+            }
+        };
+        Self::with_overrides(root, document, &overrides).map_err(|error| {
+            Error::context(
+                ErrorKind::Configuration,
+                format!("invalid overrides in {}", path.display()),
+                error,
+            )
+        })
+    }
+
+    fn with_overrides(
+        root: &Path,
+        mut document: toml::Table,
+        source: &str,
+    ) -> InternalResult<Self> {
+        let overrides: toml::Table = toml::from_str(source)?;
+        for field in model::VERSION_FIELDS {
+            if overrides.contains_key(field) {
+                return Err(format!("{field} can only be set in {REGISTRY_FILE}").into());
+            }
+        }
+        for group in ["platforms", "firmwares"] {
+            if let Some(entries) = overrides.get(group).and_then(toml::Value::as_table) {
+                for id in entries.keys() {
+                    if document[group].get(id).is_none() {
+                        return Err(
+                            format!("{group}.{id} is not registered in {REGISTRY_FILE}").into()
+                        );
+                    }
+                }
+            }
+        }
+        merge(&mut document, overrides);
+        let registry: Self = document.try_into()?;
+        registry.validate_structure(root)?;
         Ok(registry)
     }
 
@@ -106,6 +184,17 @@ impl Registry {
     }
 }
 
+fn merge(base: &mut toml::Table, overrides: toml::Table) {
+    for (key, value) in overrides {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(table)), toml::Value::Table(fields)) => merge(table, fields),
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
+}
+
 fn validate_directories(id: &str, values: [&Option<String>; 3]) -> InternalResult<()> {
     for value in values.into_iter().flatten() {
         if value.trim().is_empty() || value.contains('\0') {
@@ -128,6 +217,29 @@ fn valid_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::valid_name;
+
+    #[test]
+    fn the_local_schema_makes_settings_optional_and_excludes_version_declarations() {
+        let source = super::local_configuration_schema().unwrap();
+        assert_eq!(
+            source,
+            include_str!("../../assets/polyfw.local.schema.json")
+        );
+        let schema: serde_json::Value = serde_json::from_str(&source).unwrap();
+        assert!(
+            schema["$id"]
+                .as_str()
+                .unwrap()
+                .ends_with("/assets/polyfw.local.schema.json")
+        );
+        assert_eq!(schema["additionalProperties"], false);
+        for key in super::model::VERSION_FIELDS {
+            assert!(schema["properties"].get(key).is_none());
+        }
+        assert!(schema.get("required").is_none());
+        assert!(schema["definitions"]["Firmware"].get("required").is_none());
+        assert!(schema["definitions"]["Platform"].get("required").is_none());
+    }
 
     #[test]
     fn registry_names_are_lowercase_slug_names() {

@@ -183,10 +183,12 @@ The schema link and `config-version` use the running CLI's release version;
 [authoring minimum](#configuration-compatibility).
 
 Alongside the template, `init` creates `.polyfw-state/.gitignore` with a single `*` pattern.
-An existing regular file at that path supplies the project's custom rules. A path conflict, such
-as a symbolic link at `.polyfw-state` or its `.gitignore`, fails initialization. If initialization
-fails, `init` reports the affected path and rolls back the paths it created so you can fix the
-issue and retry. On success, it lists the files it created.
+An existing regular file at that path supplies the project's custom rules. `init` also adds
+`/polyfw.local.toml` to the project's root `.gitignore`, creating the file if needed. It
+preserves existing rules and recognizes either spelling with or without the leading slash.
+Commit the root ignore rule so it applies in every clone. A path conflict, including a symbolic
+link at `.polyfw-state` or either ignore file, fails initialization. On failure, `init` reports
+the affected path and rolls back the paths it created.
 
 The command is non-interactive and works without Cargo, Rust, Git or network access. After editing
 the template, add the [ignore entries below](#register-the-firmware-targets) and run `plfw info`
@@ -317,6 +319,7 @@ generated VS Code launch configuration.
 ```gitignore
 /target/
 /.vscode/launch.json
+/polyfw.local.toml
 ```
 
 The `*` pattern also ignores `.polyfw-state/.gitignore` itself. To share the state ignore rule with
@@ -335,6 +338,32 @@ plfw build --all-firmwares --release
 
 Connect the firmware before running `plfw flash`. See [hardware commands](usage.md#flash-and-monitor)
 for probe selection and image freshness.
+
+## Local overrides
+
+Create an optional `polyfw.local.toml` beside `polyfw.toml` for settings specific to your machine.
+In existing projects, add `/polyfw.local.toml` to the root `.gitignore` before creating the file.
+Only `init` edits ignore rules. To get completion in an editor with a development build, run
+`plfw schema --local --output polyfw.local.schema.json` and use the directive below.
+
+```toml
+#:schema ./polyfw.local.schema.json
+
+[config.vscode]
+enabled = false
+
+[firmwares.led-demo]
+target-dir = "/tmp/firmware-demos/led-demo"
+```
+
+polyfw first validates the shared file independently, then recursively merges tables and
+validates the result. Each local scalar or array replaces the entire corresponding value.
+Use `[]` to clear an array. Omitted keys retain their values. Local settings can change fields
+of registered platforms and firmwares. Only the shared file can declare versions or add or
+remove platform and firmware IDs.
+
+Use [`--no-local`](usage.md#choose-a-project) to reproduce the shared configuration, including
+when the local file is invalid. Both configurations use the same saved selection.
 
 ## Configuration compatibility
 

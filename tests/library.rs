@@ -6,11 +6,75 @@ use std::mem::DropGuard;
 use std::process::Command;
 
 use polyfw::{
-    ErrorKind, FirmwareChoice, FirmwareTarget, Options, Profile, ProgressEvent, Project, StageKind,
+    ErrorKind, FirmwareChoice, FirmwareTarget, LocalConfig, Options, Profile, ProgressEvent,
+    Project, StageKind,
 };
 
 #[allow(dead_code)]
 mod support;
+
+#[test]
+fn local_overrides_are_optional_snapshots_and_cannot_repair_or_extend_the_registry() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let nested = root.join("subdir");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("polyfw.local.toml"), "not a project").unwrap();
+    let base = root.join("polyfw.toml");
+    let local = root.join("polyfw.local.toml");
+    let source = r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+chip = "original"
+target = "host-tuple"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+"#;
+    fs::write(&base, source).unwrap();
+    fs::write(
+        &local,
+        "[platforms.board]\nchip = 'mine'\n[firmwares.demo]\npackage = 'custom'",
+    )
+    .unwrap();
+    let project = Project::discover(&nested).unwrap();
+    assert_eq!(project.firmware("demo").unwrap().chip, "mine");
+    assert_eq!(project.firmware("demo").unwrap().package, "custom");
+    assert_eq!(project.platforms().next().unwrap().1.target, "host-tuple");
+    assert_eq!(
+        Project::open_with(root, LocalConfig::Ignore)
+            .unwrap()
+            .firmware("demo")
+            .unwrap()
+            .chip,
+        "original"
+    );
+
+    fs::write(&base, source.replace("original", "")).unwrap();
+    assert_eq!(
+        Project::open(root).unwrap_err().kind(),
+        ErrorKind::Configuration
+    );
+    fs::write(&base, source).unwrap();
+    for invalid in [
+        "config-version = '0.3.0'",
+        "min-polyfw-version = '0.3.0'",
+        "[platforms.other]\nchip = 'mine'\ntarget = 'host-tuple'",
+        "[firmwares.other]\npackage = 'demo'\nplatform = 'board'",
+        "[firmwares.demo]\nplatform = 'missing'",
+        "[platforms.board]\nchip = ''",
+        "[config.vscode]\nenable = true",
+        "[config]\nlocal-dependencies = 1",
+    ] {
+        fs::write(&local, invalid).unwrap();
+        let error = Project::open(root).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Configuration);
+        assert!(error.to_string().contains("polyfw.local.toml"), "{error}");
+    }
+    assert!(Project::discover_with(&nested, LocalConfig::Ignore).is_ok());
+    assert_eq!(project.firmware("demo").unwrap().chip, "mine");
+}
 
 fn in_isolated_cargo_environment(test: &str, bootstrap: bool) -> bool {
     const CHILD: &str = "POLYFW_TEST_LIBRARY_CHILD";

@@ -23,7 +23,7 @@ fn main() -> ExitCode {
             .print_help()
             .map(|()| ExitCode::SUCCESS)
             .map_err(Into::into),
-        Some(task) => dispatch::run(task, cli.project_root.as_deref(), &ui),
+        Some(task) => dispatch::run(task, cli.project_root.as_deref(), cli.no_local, &ui),
     };
     match result {
         Ok(exit) => exit,

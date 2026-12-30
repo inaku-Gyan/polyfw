@@ -10,7 +10,7 @@ use std::io;
 use std::path::Path;
 
 use crate::cargo::model::Selection;
-use crate::{OutputMode, Profile, ProgressEvent, Result, RunReport};
+use crate::{LocalConfig, OutputMode, Profile, ProgressEvent, Result, RunReport};
 
 use context::{Context, discover_root, exact_root};
 
@@ -111,19 +111,29 @@ enum CargoScope {
 }
 
 impl Project {
-    /// Opens the registry in an exact directory.
+    /// Opens the registry and any local overrides in an exact directory.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
+        Self::open_with(root, LocalConfig::Load)
+    }
+
+    /// Opens an exact directory with the specified local configuration policy.
+    pub fn open_with(root: impl AsRef<Path>, local: LocalConfig) -> Result<Self> {
         let root = exact_root(root.as_ref())?;
         Ok(Self {
-            context: Context::load_config(root)?,
+            context: Context::load_config(root, local)?,
         })
     }
 
-    /// Opens the nearest registry in the ancestors of an existing directory.
+    /// Opens the nearest registry and any adjacent local overrides.
     pub fn discover(from_dir: impl AsRef<Path>) -> Result<Self> {
+        Self::discover_with(from_dir, LocalConfig::Load)
+    }
+
+    /// Discovers a registry with the specified local configuration policy.
+    pub fn discover_with(from_dir: impl AsRef<Path>, local: LocalConfig) -> Result<Self> {
         let root = discover_root(from_dir.as_ref())?;
         Ok(Self {
-            context: Context::load_config(root)?,
+            context: Context::load_config(root, local)?,
         })
     }
 

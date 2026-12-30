@@ -34,7 +34,10 @@ mod project;
 mod test_cargo_env;
 
 pub use cargo::workflow::Check;
-pub use config::{configuration_schema, write_configuration_schema};
+pub use config::{
+    LocalConfig, configuration_schema, local_configuration_schema, write_configuration_schema,
+    write_local_configuration_schema,
+};
 pub use error::{CargoFailure, Error, ErrorKind, Result};
 pub use process::{
     CleanScope, OutputMode, ProgressEvent, RunReport, Stage, StageKind, StageOutput, StageTarget,

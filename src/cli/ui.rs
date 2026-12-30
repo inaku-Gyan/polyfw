@@ -1,6 +1,5 @@
 use std::fmt::Display;
 use std::io::{self, IsTerminal};
-use std::path::Path;
 use std::time::Duration;
 
 use clap::ColorChoice;
@@ -10,7 +9,8 @@ use dialoguer::console::{self, Term, style, truncate_str};
 use dialoguer::theme::ColorfulTheme;
 
 use polyfw::{
-    FirmwareInfo, PickRequest, Profile, ProgressEvent, ProjectInfo, StageKind, StageTarget,
+    FirmwareInfo, InitReport, PickRequest, Profile, ProgressEvent, ProjectInfo, StageKind,
+    StageTarget,
 };
 
 pub(crate) struct Ui {
@@ -48,12 +48,29 @@ impl Ui {
         eprintln!("{} {error}", style("error:").red().bold());
     }
 
-    pub(crate) fn initialized(&self, path: &Path, ignore: &Path, ignore_created: bool) {
-        println!("{} {}", style("created").green().bold(), path.display());
-        if ignore_created {
-            println!("{} {}", style("created").green().bold(), ignore.display());
+    pub(crate) fn initialized(&self, report: &InitReport) {
+        println!(
+            "{} {}",
+            style("created").green().bold(),
+            report.configuration.display()
+        );
+        if report.state_ignore_created {
+            println!(
+                "{} {}",
+                style("created").green().bold(),
+                report.state_ignore.display()
+            );
         } else {
-            println!("Using existing ignore rules in {}.", ignore.display());
+            println!(
+                "Using existing ignore rules in {}.",
+                report.state_ignore.display()
+            );
+        }
+        if report.project_ignore_updated {
+            println!(
+                "Added /polyfw.local.toml to {}.",
+                report.project_ignore.display()
+            );
         }
         println!("Edit the TODO values in polyfw.toml to match your Cargo firmware project.");
         println!("Add /target/ and /.vscode/launch.json to the project's .gitignore.");

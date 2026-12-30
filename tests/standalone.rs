@@ -15,6 +15,7 @@ fn help_version_and_schema_work_without_a_project_or_rust_tools() {
         vec!["help", "build"],
         vec!["help", "init"],
         vec!["help", "lock"],
+        vec!["help", "schema"],
         vec!["init", "--help"],
     ] {
         let output = fixture.command().args(args).output().unwrap();
@@ -47,6 +48,26 @@ fn help_version_and_schema_work_without_a_project_or_rust_tools() {
     assert_eq!(
         fs::read(fixture.root.join("polyfw.schema.json")).unwrap(),
         include_bytes!("../assets/polyfw.schema.json")
+    );
+    let output = fixture
+        .command()
+        .args(["schema", "--local"])
+        .output()
+        .unwrap();
+    succeeded(&output);
+    assert_eq!(
+        output.stdout,
+        include_bytes!("../assets/polyfw.local.schema.json")
+    );
+    let output = fixture
+        .command()
+        .args(["schema", "--local", "-o", "out/schema.json"])
+        .output()
+        .unwrap();
+    succeeded(&output);
+    assert_eq!(
+        fs::read(fixture.root.join("out/schema.json")).unwrap(),
+        include_bytes!("../assets/polyfw.local.schema.json")
     );
 }
 
@@ -125,7 +146,7 @@ fn initialization_creates_template_and_state_ignore_without_tools_or_ancestor_di
     );
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "existing ignores\n"
+        "existing ignores\n/polyfw.local.toml\n"
     );
     assert_eq!(
         fs::read_to_string(fixture.root.join("polyfw.toml")).unwrap(),
@@ -177,6 +198,10 @@ fn initialization_uses_the_exact_explicit_directory_relative_to_the_caller() {
         succeeded(&command.output().unwrap());
         assert!(destination.join("polyfw.toml").is_file());
         assert_eq!(
+            fs::read(destination.join(".gitignore")).unwrap(),
+            b"/polyfw.local.toml\n"
+        );
+        assert_eq!(
             fs::read(destination.join(".polyfw-state/.gitignore")).unwrap(),
             b"*\n"
         );
@@ -187,6 +212,66 @@ fn initialization_uses_the_exact_explicit_directory_relative_to_the_caller() {
             "invalid ancestor configuration"
         );
     }
+}
+
+#[test]
+fn initialization_preserves_ignore_rules_and_rolls_back_on_invalid_project_ignore() {
+    for (label, original, expected) in [
+        ("rooted", "/polyfw.local.toml\r\n", "/polyfw.local.toml\r\n"),
+        ("plain", "polyfw.local.toml", "polyfw.local.toml"),
+        ("crlf", "foo\r\nbar", "foo\r\nbar\r\n/polyfw.local.toml\r\n"),
+    ] {
+        let fixture = Fixture::new(label);
+        let path = fixture.root.join(".gitignore");
+        fs::write(&path, original).unwrap();
+        succeeded(&fixture.command().arg("init").output().unwrap());
+        assert_eq!(fs::read_to_string(path).unwrap(), expected);
+    }
+    let fixture = Fixture::new("invalid-project-ignore");
+    let path = fixture.root.canonicalize().unwrap().join(".gitignore");
+    fs::create_dir(&path).unwrap();
+    assert_init_state_conflict(&fixture, &path);
+    assert!(!fixture.root.join(".polyfw-state").exists());
+    assert!(path.is_dir());
+}
+
+#[test]
+fn no_local_bypasses_invalid_overrides_and_uses_the_same_selection_directory() {
+    let fixture = Fixture::new("no-local");
+    succeeded(&fixture.command().arg("init").output().unwrap());
+    let local = fixture.root.join("polyfw.local.toml");
+    fs::write(&local, "[config.vscode]\nenabled = false\n").unwrap();
+    let editor = fixture.root.join(".vscode/launch.json");
+    fs::create_dir(editor.parent().unwrap()).unwrap();
+    fs::write(&editor, "manual").unwrap();
+    let saved = fixture.root.join(".polyfw-state/selected");
+    fs::write(&saved, "broken").unwrap();
+    succeeded(
+        &fixture
+            .command()
+            .args(["select", "--clear"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!saved.exists() && editor.is_file());
+    fs::write(&saved, "broken").unwrap();
+    fs::write(&local, "invalid [").unwrap();
+    let output = fixture
+        .command()
+        .args(["select", "--clear"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("polyfw.local.toml"));
+    assert!(saved.is_file() && editor.is_file());
+    succeeded(
+        &fixture
+            .command()
+            .args(["select", "--clear", "--no-local"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!saved.exists() && !editor.exists());
 }
 
 #[test]

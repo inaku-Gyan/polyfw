@@ -79,7 +79,7 @@ Each description has one source:
 | Surface | Source to edit | Follow-up |
 | --- | --- | --- |
 | CLI help | Documentation comments and help strings in `src/cli/args.rs` | Inspect `just run help COMMAND` |
-| Configuration Schema | Model comments and schema annotations in `src/config/model.rs` | Run `just schema` and commit `assets/polyfw.schema.json` |
+| Configuration schemas | Model comments and schema annotations in `src/config/model.rs` | Run `just schema` and commit `assets/polyfw.schema.json` and `assets/polyfw.local.schema.json` |
 | Rust API | Rustdoc on the public items exported by `src/lib.rs` | Run `cargo doc --locked --no-deps --no-default-features` |
 | Installation and navigation | `README.md` | Keep relative guide links usable in source, crate and binary archives |
 | Configuration rules | `docs/configuration.md` | Match model defaults, Cargo requirements and validation |
