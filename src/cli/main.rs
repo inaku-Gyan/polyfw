@@ -6,6 +6,8 @@ mod json;
 mod probe;
 mod ui;
 
+use std::error::Error as _;
+use std::io;
 use std::process::ExitCode;
 
 use polyfw::ErrorKind;
@@ -14,6 +16,26 @@ use crate::args::Cli;
 use crate::ui::Ui;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn advice(error: &polyfw::Error) -> &'static str {
+    match error.kind() {
+        ErrorKind::ProjectRoot => "; use --project-root <DIR>",
+        ErrorKind::UnknownFirmware => "; run plfw info for valid names",
+        ErrorKind::StaleSelection => {
+            ";\n    run `plfw select [FIRMWARE]` to replace it or `plfw select --clear` to reset selection"
+        }
+        ErrorKind::InvalidSelection => "; run plfw select FIRMWARE or plfw select --clear",
+        ErrorKind::ProcessLaunch
+            if error
+                .source()
+                .and_then(|source| source.downcast_ref::<io::Error>())
+                .is_some_and(|source| source.kind() == io::ErrorKind::NotFound) =>
+        {
+            "\n    hint: Check that Cargo is on PATH and the working directory exists."
+        }
+        _ => "",
+    }
+}
 
 fn main() -> ExitCode {
     let (cli, mut command) = Cli::parse_with_color();
@@ -29,13 +51,7 @@ fn main() -> ExitCode {
         Ok(exit) => exit,
         Err(error) => {
             let library_error = error.downcast_ref::<polyfw::Error>();
-            let advice = library_error.map(|error| match error.kind() {
-                ErrorKind::ProjectRoot => "; use --project-root <DIR>",
-                ErrorKind::UnknownFirmware => "; run plfw info for valid names",
-                ErrorKind::StaleSelection => ";\n    run `plfw select [FIRMWARE]` to replace it or `plfw select --clear` to reset selection",
-                ErrorKind::InvalidSelection => "; run plfw select FIRMWARE or plfw select --clear",
-                _ => "",
-            }).unwrap_or_default();
+            let advice = library_error.map(advice).unwrap_or_default();
             ui.error(&format!("{error}{advice}"));
             if let Some(failure) = library_error.and_then(polyfw::Error::cargo_failure)
                 && failure.locked

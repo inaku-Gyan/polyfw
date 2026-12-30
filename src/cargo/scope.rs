@@ -160,7 +160,8 @@ impl Resolver {
         if let Some(owner) = self.owners.get(manifest) {
             return Ok(owner.clone());
         }
-        let output = runner::workspace_cargo(working_dir)
+        let mut command = runner::workspace_cargo(working_dir);
+        command
             .args([
                 "locate-project",
                 "--workspace",
@@ -168,8 +169,8 @@ impl Resolver {
                 "plain",
                 "--manifest-path",
             ])
-            .arg(manifest)
-            .output()?;
+            .arg(manifest);
+        let output = crate::process::capture(&mut command)?;
         if !output.status.success() {
             return Err(format!(
                 "cargo locate-project failed for {} from {}: {}",
