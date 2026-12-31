@@ -72,6 +72,128 @@ fn help_version_and_schema_work_without_a_project_or_rust_tools() {
     );
 }
 
+fn launch_error<'a>(output: &'a Output, command: &str, directory: &Path) -> &'a str {
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    // Progress can already contain both the command and the directory.
+    let (_, error) = stderr.split_once("error: ").unwrap();
+    assert!(
+        error.starts_with(&format!("failed to start `{command}`")),
+        "{stderr}"
+    );
+    let cwd = error
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("working directory: "))
+        .unwrap();
+    assert_eq!(
+        Path::new(cwd).canonicalize().unwrap(),
+        directory.canonicalize().unwrap()
+    );
+    assert!(error.contains("caused by: "), "{stderr}");
+    error
+}
+
+#[test]
+fn info_reports_the_missing_cargo_command_and_firmware_directory_on_stderr() {
+    let fixture = Fixture::new("info-missing-cargo");
+    fixture.project(false);
+    let directory = fixture.root.join("missing");
+    fs::create_dir(&directory).unwrap();
+
+    let output = fixture
+        .command()
+        .args(["info", "--json=2"])
+        .output()
+        .unwrap();
+    let error = launch_error(
+        &output,
+        "cargo metadata --format-version 1 --locked --no-deps",
+        &directory,
+    );
+    #[cfg(unix)]
+    assert!(error.contains("os error 2"), "{error}");
+    assert!(error.contains("Cargo is on PATH"), "{error}");
+    assert!(!error.contains("plfw lock"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_permission_errors_do_not_suggest_changing_path() {
+    let fixture = Fixture::new("non-executable-cargo");
+    fs::write(fixture.root.join("tools/cargo"), "").unwrap();
+    let output = fixture
+        .command()
+        .args(["lock", "--working-dir", "."])
+        .output()
+        .unwrap();
+    let error = launch_error(&output, "cargo metadata --format-version 1", &fixture.root);
+    assert!(error.contains("os error 13"), "{error}");
+    assert!(!error.contains("hint:"), "{error}");
+}
+
+#[test]
+fn lock_includes_the_missing_cargo_command_in_the_error_after_progress() {
+    let fixture = Fixture::new("lock-missing-cargo");
+    let directory = fixture.root.join("workspace with spaces");
+    fs::create_dir(&directory).unwrap();
+    let output = fixture
+        .command()
+        .args(["lock", "--working-dir", "workspace with spaces"])
+        .output()
+        .unwrap();
+    let error = launch_error(&output, "cargo metadata --format-version 1", &directory);
+    assert!(error.contains("Cargo is on PATH"), "{error}");
+    assert!(
+        std::str::from_utf8(&output.stderr)
+            .unwrap()
+            .contains("[fail]")
+    );
+}
+
+#[test]
+fn a_missing_probe_reports_the_invocation_directory_and_installation_hint() {
+    let fixture = Fixture::new("missing-probe");
+    fixture.project(false);
+    let caller = fixture.root.join("tools");
+    for (args, command, directory) in [
+        (&["probes"][..], "probe-rs list", &caller),
+        (
+            &["reset", "firmware"][..],
+            "probe-rs reset --chip test-chip",
+            &fixture.root,
+        ),
+    ] {
+        let output = fixture
+            .command()
+            .current_dir(&caller)
+            .args(args)
+            .output()
+            .unwrap();
+        let error = launch_error(&output, command, directory);
+        assert!(
+            error.contains("https://probe.rs/docs/getting-started/installation/"),
+            "{error}"
+        );
+        assert!(!error.contains("Cargo"), "{error}");
+    }
+}
+
+#[test]
+fn probe_diagnostics_keep_argument_boundaries_and_escape_control_characters() {
+    let fixture = Fixture::new("quoted-probe");
+    fixture.project(false);
+    let output = fixture
+        .command()
+        .args(["reset", "firmware", "--probe", "1234:5678:serial \"A\"\nB"])
+        .output()
+        .unwrap();
+    let command = r#"probe-rs reset --chip test-chip --probe "1234:5678:serial \"A\"\nB""#;
+    launch_error(&output, command, &fixture.root);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains(&format!("$ {command}\n")), "{stderr}");
+}
+
 #[test]
 fn info_rejects_unsupported_json_versions_before_opening_a_project() {
     let fixture = Fixture::new("info-json-version");

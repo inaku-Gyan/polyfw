@@ -1,5 +1,5 @@
 {
-  "$id": "https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.6.0/assets/polyfw.local.schema.json",
+  "$id": "https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.6.1/assets/polyfw.local.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "polyfw local overrides",
   "description": "Optional overrides for polyfw.toml. Platform and firmware IDs must already exist in the project.",

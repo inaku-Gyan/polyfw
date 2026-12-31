@@ -152,7 +152,7 @@ pub(crate) fn cargo_metadata_for(
     if !dependencies {
         command.arg("--no-deps");
     }
-    let output = command.output()?;
+    let output = crate::process::capture(&mut command)?;
     if !output.status.success() {
         return Err(CargoFailure::new(
             &context.working_dir,

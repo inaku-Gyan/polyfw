@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde::Deserialize;
 
@@ -60,8 +60,7 @@ pub(crate) fn lock_stages(root: &Path, registry: &Registry) -> Result<Vec<Invoca
 }
 
 fn lock_stage(cargo: &CargoContext, target: Option<&str>, subjects: Vec<String>) -> Invocation {
-    let mut command = metadata_command(cargo, target);
-    command.stdout(Stdio::null());
+    let command = metadata_command(cargo, target);
     Invocation::new(StageKind::Lock, None, subjects, command, &cargo.workspace)
 }
 
@@ -224,8 +223,7 @@ pub(crate) fn check(
     selections: &[Selection],
     check: Check,
 ) -> Result<Vec<Invocation>> {
-    let scopes = scope::resolve(root, patterns, selections)
-        .map_err(|error| Error::new(ErrorKind::Cargo, error))?;
+    let scopes = scope::resolve(root, patterns, selections).map_err(Error::from_cargo)?;
     let stages = match check {
         Check::Format => fmt_stages(&scopes, false),
         Check::Lint => lint_stages(&scopes),

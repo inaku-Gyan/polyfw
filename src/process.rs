@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::{Error, ErrorKind, Profile, Result};
@@ -47,7 +47,7 @@ pub struct Stage<'a> {
     /// Firmware IDs for build, lock and clean, package names for checks.
     pub subjects: &'a [String],
     pub profile: Option<&'a Profile>,
-    /// The rendered command line for display.
+    /// The command rendered for display. Quoting is for readability only.
     pub command: &'a str,
     /// The directory from which Cargo runs.
     pub working_dir: Option<&'a Path>,
@@ -81,6 +81,7 @@ pub enum ProgressEvent<'a> {
 #[non_exhaustive]
 pub struct StageOutput {
     pub kind: StageKind,
+    /// The same display text as [`Stage::command`].
     pub command: String,
     pub status: ExitStatus,
     pub stdout: Option<Vec<u8>>,
@@ -125,11 +126,36 @@ impl Invocation {
 }
 
 fn render_command(command: &Command) -> String {
+    let special = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`');
     std::iter::once(command.get_program())
         .chain(command.get_args())
-        .map(|argument| argument.to_string_lossy())
+        .map(|argument| match argument.to_str() {
+            Some(text) if !text.is_empty() && !text.contains(special) => text.to_owned(),
+            _ => format!("{argument:?}"),
+        })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+pub(crate) fn capture(command: &mut Command) -> Result<Output> {
+    execute(command, OutputMode::Capture, Stdio::piped())
+}
+
+fn execute(command: &mut Command, mode: OutputMode, stdout: Stdio) -> Result<Output> {
+    if mode == OutputMode::Capture {
+        command.stdin(Stdio::null()).stderr(Stdio::piped());
+    }
+    command.stdout(stdout);
+    let child = command.spawn().map_err(|source| {
+        Error::process_launch(&render_command(command), command.get_current_dir(), source)
+    })?;
+    child.wait_with_output().map_err(|source| {
+        Error::context(
+            ErrorKind::Cargo,
+            format!("failed to wait for `{}`", render_command(command)),
+            source,
+        )
+    })
 }
 
 type OutputInspector<'a> = dyn FnMut(usize, &mut StageOutput) -> Result<()> + 'a;
@@ -162,64 +188,54 @@ pub(crate) fn run(
             observer(ProgressEvent::Started(stage));
         }
         let started = Instant::now();
-        let output = match (mode, inspect.is_some()) {
-            (OutputMode::Capture, _) => invocation
-                .command
-                .output()
-                .map(|output| (output.status, Some(output.stdout), Some(output.stderr))),
-            (OutputMode::Inherit, true) => invocation
-                .command
-                .stdin(Stdio::inherit())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::inherit())
-                .output()
-                .map(|output| (output.status, Some(output.stdout), None)),
-            (OutputMode::Inherit, false) => invocation
-                .command
-                .status()
-                .map(|status| (status, None, None)),
+        let capture_stdout = mode == OutputMode::Capture || inspect.is_some();
+        let stdout = if invocation.kind == StageKind::Lock {
+            // Lockfile synchronization never needs the metadata JSON.
+            Stdio::null()
+        } else if capture_stdout {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
         };
-        let output = output
-            .map_err(|error| Error::new(ErrorKind::ProcessLaunch, error))
-            .and_then(|(status, stdout, stderr)| {
-                let mut output = StageOutput {
-                    kind: invocation.kind,
-                    command: rendered.clone(),
-                    status,
-                    stdout,
-                    stderr,
-                };
-                let inspection = inspect
-                    .as_mut()
-                    .map_or(Ok(()), |inspect| inspect(index, &mut output));
-                let forwarding = if mode == OutputMode::Inherit
-                    && let Some(stdout) = output.stdout.take()
-                {
-                    io::stdout()
-                        .lock()
-                        .write_all(&stdout)
-                        .map_err(|error| Error::new(ErrorKind::Cargo, error))
-                } else {
-                    Ok(())
-                };
-                if !status.success() {
-                    let locked = invocation
-                        .command
-                        .get_args()
-                        .take_while(|arg| *arg != "--")
-                        .any(|arg| arg == "--locked");
-                    return Err(Error::process_failed(
-                        output,
-                        stage.working_dir,
-                        &invocation.workspace,
-                        locked,
-                    ));
-                }
-                match inspection.and(forwarding) {
-                    Ok(()) => Ok(output),
-                    Err(error) => Err(error.with_stage(output)),
-                }
-            });
+        let output = execute(&mut invocation.command, mode, stdout).and_then(|result| {
+            let mut output = StageOutput {
+                kind: invocation.kind,
+                command: rendered.clone(),
+                status: result.status,
+                stdout: capture_stdout.then_some(result.stdout),
+                stderr: (mode == OutputMode::Capture).then_some(result.stderr),
+            };
+            let inspection = inspect
+                .as_mut()
+                .map_or(Ok(()), |inspect| inspect(index, &mut output));
+            let forwarding = if mode == OutputMode::Inherit
+                && let Some(stdout) = output.stdout.take()
+            {
+                io::stdout()
+                    .lock()
+                    .write_all(&stdout)
+                    .map_err(|error| Error::new(ErrorKind::Cargo, error))
+            } else {
+                Ok(())
+            };
+            if !output.status.success() {
+                let locked = invocation
+                    .command
+                    .get_args()
+                    .take_while(|arg| *arg != "--")
+                    .any(|arg| arg == "--locked");
+                return Err(Error::process_failed(
+                    output,
+                    stage.working_dir,
+                    &invocation.workspace,
+                    locked,
+                ));
+            }
+            match inspection.and(forwarding) {
+                Ok(()) => Ok(output),
+                Err(error) => Err(error.with_stage(output)),
+            }
+        });
         if let Some(observer) = progress.as_deref_mut() {
             observer(ProgressEvent::Finished {
                 stage,
@@ -243,19 +259,29 @@ mod tests {
     fn a_failed_launch_retains_the_os_error_and_finishes_progress() {
         let missing =
             std::env::temp_dir().join(format!("polyfw-missing-command-{}", std::process::id()));
+        let args = r#"build --target "custom targets/board.json" "" "line\nbreak""#;
         for mode in [OutputMode::Capture, OutputMode::Inherit] {
-            let command = Command::new(&missing);
+            let mut command = Command::new(&missing);
+            command.args([
+                "build",
+                "--target",
+                "custom targets/board.json",
+                "",
+                "line\nbreak",
+            ]);
             let invocation =
                 Invocation::new(StageKind::Build, None, vec![], command, Path::new(""));
             let mut finished = None;
             let mut progress = |event: ProgressEvent<'_>| {
-                if let ProgressEvent::Finished { success, .. } = event {
+                if let ProgressEvent::Finished { success, stage, .. } = event {
+                    assert!(stage.command.ends_with(args), "{}", stage.command);
                     finished = Some(success);
                 }
             };
             let error = run(vec![invocation], mode, Some(&mut progress), None).unwrap_err();
             assert_eq!(finished, Some(false));
             assert_eq!(error.kind(), ErrorKind::ProcessLaunch);
+            assert!(error.to_string().contains(args), "{error}");
             let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
             assert_eq!(source.kind(), io::ErrorKind::NotFound);
             assert!(source.raw_os_error().is_some());

@@ -48,6 +48,11 @@ consumes Cargo's structured messages from stdout and keeps the human-readable di
 available in either mode. Callbacks receive structured progress on the calling thread. An
 artifact reports its path and whether a file was present when checked.
 
+If Cargo cannot start, both queries and stages return `ErrorKind::ProcessLaunch` with the original
+`std::io::Error` as the direct source. The CLI adds [troubleshooting hints](usage.md#troubleshoot).
+I/O errors while waiting for Cargo or collecting its output belong to `ErrorKind::Cargo`.
+Only a completed stage has an exit status and can return `ErrorKind::ProcessFailed`.
+
 ## Load only the context a command needs
 
 CLI parsing precedes project discovery. Help, version and schema work without a project or Rust
@@ -103,8 +108,9 @@ The library exposes lockfile synchronization on `Project` for one firmware or al
 firmwares and as a free function for an explicit Cargo working directory. All forms use Cargo
 metadata's ordinary dependency resolution and discard its JSON output. The firmware forms reuse the
 registry's directory inheritance to plan stages. See [lockfile usage](usage.md#synchronize-a-cargo-lockfile)
-for selection and batch behavior. Cargo failures carry the invocation directory and known owning
-workspace, so the CLI can suggest a repair without interpreting Cargo's diagnostics.
+for selection and batch behavior. For unsuccessful workspace metadata queries and stages,
+`CargoFailure` records the invocation directory and known owning workspace. The CLI can then
+suggest a lockfile repair without interpreting Cargo's diagnostics.
 
 Raw Platform/Firmware declarations remain separate from each Firmware's resolved CargoContext.
 The latter records invocation cwd, discovered owner, resolved artifact target, effective final
@@ -249,6 +255,6 @@ They do not build or determine source/image freshness. Arguments are explicit an
 terminal input/output are inherited.
 
 polyfw installs a Ctrl-C handler that keeps the parent waiting while probe-rs receives the original
-terminal signal and cleans up. Process-launch errors retain their OS error; only a missing
-executable adds the installation hint. Automated tests use subprocess fixtures, so physical
-flashing, RTT and debugger behavior need separate hardware validation.
+terminal signal and cleans up. Launch failures retain the OS error. The CLI adds the installation
+link only when starting probe-rs returns `NotFound`. Automated tests use subprocess fixtures, so
+physical flashing, RTT and debugger behavior need separate hardware validation.

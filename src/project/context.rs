@@ -87,7 +87,7 @@ impl Context {
         include: impl Fn(&str, &Firmware) -> bool,
     ) -> Result<Self> {
         let cargo = cargo::context::resolve(&self.root, &self.registry, include)
-            .map_err(|error| Error::new(ErrorKind::Cargo, error))?;
+            .map_err(Error::from_cargo)?;
         Ok(Self {
             root: self.root.clone(),
             registry: self.registry.clone(),

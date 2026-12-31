@@ -110,7 +110,7 @@ pub(crate) fn resolve_target(
 ) -> crate::InternalResult<ResolvedTarget> {
     let mut host = None;
     if target == "host-tuple" || build_dir {
-        let output = workspace_cargo(working_dir).arg("-vV").output()?;
+        let output = crate::process::capture(workspace_cargo(working_dir).arg("-vV"))?;
         if !output.status.success() {
             return Err(format!(
                 "could not query Cargo in {}: {}",

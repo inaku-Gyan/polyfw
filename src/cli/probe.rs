@@ -1,7 +1,7 @@
-use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
+use std::{fmt, io};
 
 use polyfw::{Options, Profile, Project};
 
@@ -32,7 +32,7 @@ impl Action<'_> {
 pub(crate) fn list(root: &Path, ui: &Ui) -> Result<()> {
     let mut command = Command::new("probe-rs");
     command.current_dir(root).arg("list");
-    with_installation_hint(run_command(ui, command))
+    run_command(ui, command)
 }
 
 pub(crate) fn run(
@@ -64,7 +64,7 @@ pub(crate) fn run(
     let command = command(project.root(), firmware.chip, image, action, arguments)?;
     // Keep the parent waiting while the child handles the terminal's Ctrl-C and cleans up.
     ctrlc::set_handler(|| {})?;
-    let result = if matches!(action, Action::Reset) {
+    if matches!(action, Action::Reset) {
         run_command(ui, command)
     } else {
         let label = ui.label(action.name(), &[firmware.id], None);
@@ -73,8 +73,7 @@ pub(crate) fn run(
         let result = run_command(ui, command);
         ui.finish_progress(started.elapsed(), result.is_ok());
         result
-    };
-    with_installation_hint(result)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -84,18 +83,63 @@ struct Image<'a> {
     profile: Option<&'a Profile>,
 }
 
-fn run_command(ui: &Ui, mut command: Command) -> io::Result<()> {
+#[derive(Debug)]
+struct LaunchError {
+    command: String,
+    working_dir: PathBuf,
+    source: io::Error,
+}
+
+impl fmt::Display for LaunchError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "failed to start `{}`\n    working directory: {}\n    caused by: {}",
+            self.command,
+            self.working_dir.display(),
+            self.source
+        )?;
+        if self.source.kind() == io::ErrorKind::NotFound {
+            write!(
+                formatter,
+                "\n    hint: Check that probe-rs is on PATH and the working directory exists. \
+                 If needed, install probe-rs from https://probe.rs/docs/getting-started/installation/"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for LaunchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+fn run_command(ui: &Ui, mut command: Command) -> Result<()> {
+    let special = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`');
     let rendered = std::iter::once(command.get_program())
         .chain(command.get_args())
-        .map(|argument| argument.to_string_lossy())
+        .map(|argument| match argument.to_str() {
+            Some(text) if !text.is_empty() && !text.contains(special) => text.to_owned(),
+            _ => format!("{argument:?}"),
+        })
         .collect::<Vec<_>>()
         .join(" ");
     ui.command(&rendered);
-    let status = command.status()?;
+    let mut child = command.spawn().map_err(|source| LaunchError {
+        command: rendered.clone(),
+        working_dir: command
+            .get_current_dir()
+            .unwrap_or(Path::new("."))
+            .to_owned(),
+        source,
+    })?;
+    let status = child.wait()?;
     if status.success() {
         Ok(())
     } else {
-        Err(io::Error::other(format!("{rendered} failed with {status}")))
+        Err(format!("{rendered} failed with {status}").into())
     }
 }
 
@@ -157,20 +201,6 @@ fn existing_elf(image: Option<Image<'_>>) -> Result<&Path> {
     Ok(image.path)
 }
 
-fn with_installation_hint(result: io::Result<()>) -> Result<()> {
-    result.map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound {
-            format!(
-                "{error}; install probe-rs from \
-                 https://probe.rs/docs/getting-started/installation/"
-            )
-            .into()
-        } else {
-            error.into()
-        }
-    })
-}
-
 fn add_monitor(command: &mut Command, options: &MonitorArgs) {
     command
         .arg("--rtt-channel-mode")
@@ -187,7 +217,6 @@ fn add_monitor(command: &mut Command, options: &MonitorArgs) {
 mod tests {
     use std::ffi::OsStr;
     use std::fs;
-    use std::path::PathBuf;
 
     use clap::ColorChoice;
 
@@ -198,26 +227,27 @@ mod tests {
     fn only_a_missing_probe_command_reports_the_installation_link() {
         let fixture = Fixture::new("launch");
         let ui = Ui::new(ColorChoice::Never);
-        let mut failed = Command::new("rustc");
-        failed.arg("--polyfw-invalid-argument");
+        let mut failed = Command::new(std::env::current_exe().unwrap());
+        failed
+            .arg("--polyfw-invalid-argument")
+            .stderr(std::process::Stdio::null());
         for (command, missing) in [
             (Command::new(fixture.root.join("probe-rs")), true),
             (Command::new(&fixture.root), false),
             (failed, false),
         ] {
-            let result = run_command(&ui, command);
-            let original = result.as_ref().unwrap_err().to_string();
-            let error = with_installation_hint(result).unwrap_err();
-            if missing {
-                assert_eq!(
-                    error.to_string(),
-                    format!(
-                        "{original}; install probe-rs from \
-                         https://probe.rs/docs/getting-started/installation/"
-                    )
-                );
+            let error = run_command(&ui, command).unwrap_err();
+            assert_eq!(
+                error.to_string().contains("install probe-rs"),
+                missing,
+                "{error}"
+            );
+            if let Some(source) = error.source() {
+                let source = source.downcast_ref::<io::Error>().unwrap();
+                assert_eq!(source.kind() == io::ErrorKind::NotFound, missing);
+                assert!(error.to_string().contains(&source.to_string()), "{error}");
             } else {
-                assert_eq!(error.to_string(), original);
+                assert!(error.to_string().contains("failed with"), "{error}");
             }
         }
     }
