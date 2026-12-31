@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.7.0]
+
+### Added
+
+- Define [project commands](docs/configuration.md#project-commands) in `polyfw.toml` and run
+  them by name or alias with `plfw NAME`. Built-ins keep priority. Use `plfw exec NAME` or
+  `plfw x NAME` for a conflicting name, and `plfw exec --list` to see all commands.
+- Use the selected firmware, platform, profile, ELF path and custom variables in commands.
+  [Preview a command](docs/usage.md#run-a-project-command) with `--dry-run` or run a one-off
+  program with `plfw exec -- PROGRAM ...`. Set `allow-selection-args = true` on a command to
+  accept firmware and profile arguments.
+- Keep machine-specific settings and private commands in
+  [`polyfw.local.toml`](docs/configuration.md#local-overrides). Use `--no-local` to skip
+  overrides and `plfw schema --local` to export their schema.
+- Rust callers can list and prepare commands with `Project::commands`, `prepare_command`
+  and `prepare_inline_command`. Use `LocalConfig::Ignore` with `Project::open_with` or
+  `Project::discover_with` to load only the shared configuration.
+
+### Upgrade
+
+- Existing configurations from 0.3.0 onward remain supported. When adopting project commands
+  or variables, set both [version declarations](docs/configuration.md#configuration-compatibility)
+  to `"0.7.0"` and update the schema URL. New `plfw init` templates use these versions.
+- polyfw reads an adjacent `polyfw.local.toml` by default. Review any existing file and add
+  `/polyfw.local.toml` to the project's root `.gitignore`. `plfw init` adds this rule for new projects.
+
 ## [0.6.1]
 
 ### Fixed
@@ -168,6 +194,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.7.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.0...v0.5.1

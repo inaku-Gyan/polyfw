@@ -38,9 +38,9 @@ fixtures need `thumbv7em-none-eabihf`.
    configurations need newer CLI capabilities. Retained compatibility needs representative
    fixtures; a package version bump alone does not justify either compatibility bump.
 2. Run `cargo check` to update the root package entry in `Cargo.lock`, then `just schema` to
-   regenerate `assets/polyfw.schema.json`. Its `$id` must be
-   `https://raw.githubusercontent.com/inaku-Gyan/polyfw/v<VERSION>/assets/polyfw.schema.json`, including
-   any prerelease suffix. Update the `#:schema` URL in the [configuration example](configuration.md#register-the-firmware-targets)
+   regenerate `assets/polyfw.schema.json` and `assets/polyfw.local.schema.json`. Each `$id` must
+   point to its own file under `https://raw.githubusercontent.com/inaku-Gyan/polyfw/v<VERSION>/assets/`,
+   including any prerelease suffix. Update the `#:schema` URL in the [configuration example](configuration.md#register-the-firmware-targets)
    to the same version. Review the diffs; an ordinary version bump does not require dependency
    upgrades or a new Rust pin. Checks reject a stale schema or example link.
    Set the example's `config-version` to the release being prepared and its
@@ -58,12 +58,12 @@ fixtures need `thumbv7em-none-eabihf`.
 
    `--allow-dirty` permits reviewing uncommitted preparation changes. The dry run builds the
    extracted crate without uploading. The actual publication uses a clean committed tree.
-   Source, both READMEs, changelog, license, embedded schema, self-contained Rust tests and the `docs/`
+   Source, both READMEs, changelog, license, both schemas, self-contained Rust tests and the `docs/`
    guides are included. The ARM examples and their `tests/demos.rs` integration test stay in the
    source checkout and are excluded together from the crate. `Cargo.toml` defines the excluded files,
    including `docs/adr/` and `docs/research/`.
    Guide and README links use relative paths for offline reading.
-4. Commit the manifest, lockfile, generated schema and accompanying changes, then merge them
+4. Commit the manifest, lockfile, generated schemas and accompanying changes, then merge them
    into `main` through the normal review process.
 
 ## Push the tag

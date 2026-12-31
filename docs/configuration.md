@@ -201,10 +201,10 @@ files. Cargo output directories are configured independently. Customize the gene
 against the same platform:
 
 ```toml
-#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.6.1/assets/polyfw.schema.json
+#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.7.0/assets/polyfw.schema.json
 
-config-version = "0.6.1"
-min-polyfw-version = "0.3.0"
+config-version = "0.7.0"
+min-polyfw-version = "0.7.0"
 
 [config]
 local-dependencies = ["./**"]
@@ -343,7 +343,8 @@ for probe selection and image freshness.
 
 Create an optional `polyfw.local.toml` beside `polyfw.toml` for settings specific to your machine.
 In existing projects, add `/polyfw.local.toml` to the root `.gitignore` before creating the file.
-Only `init` edits ignore rules. To get completion in an editor with a development build, run
+Only `init` edits ignore rules. Local overrides require polyfw 0.7.0 or newer. Earlier CLIs
+ignore this file. To get completion in an editor, run
 `plfw schema --local --output polyfw.local.schema.json` and use the directive below.
 
 ```toml
@@ -374,9 +375,9 @@ An alias refers to the same command with the same arguments and selection policy
 Each command starts one program. Use a script for multi-step workflows. Review commands in
 both configuration files before running them.
 
-Use a build that supports command aliases and its [generated schema](#register-the-firmware-targets).
-When adopting a release with this feature, update the
-[configuration version declarations](#configuration-compatibility) accordingly.
+Project commands and variables require polyfw 0.7.0 or newer. Set both
+[`config-version` and `min-polyfw-version`](#configuration-compatibility) to at least `"0.7.0"`
+and update the [schema URL](#register-the-firmware-targets) to match `config-version`.
 
 For example, append the following tables to the [two-firmware configuration](#register-the-firmware-targets).
 The flash commands target an STM32H723 board. Adapt the target and probe settings to your board.
@@ -483,7 +484,9 @@ follows; it is neither the firmware package version nor the last CLI that ran on
 `min-polyfw-version` is the oldest CLI expected to interpret and execute the configuration
 correctly. Neither declaration changes merely because the operating CLI is upgraded.
 
-The current configuration floor and conservative minimum CLI recommendation are both `0.3.0`.
+The oldest supported configuration is `0.3.0`. For new projects, `plfw init` recommends a
+minimum CLI of `0.7.0` so that commands, variables and local overrides work as documented.
+Existing projects can keep their declarations until they adopt a newer capability.
 Each CLI compares version precedence, ignoring build metadata, and requires all three conditions:
 
 ```text
@@ -494,7 +497,7 @@ min-polyfw-version <= CLI.version
 
 A newer CLI can read an older configuration while that contract remains supported. An older CLI
 can also read a newer contract when the file's minimum CLI allows it and the remaining content
-passes validation. For example, a file with `config-version = "0.6.1"` and
+passes validation. For example, a file with `config-version = "0.7.0"` and
 `min-polyfw-version = "0.3.0"` works with CLI `0.3.0` when it uses only behavior that CLI
 understands. A version declaration does not make unknown fields or invalid values acceptable.
 
