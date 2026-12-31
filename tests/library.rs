@@ -6,11 +6,310 @@ use std::mem::DropGuard;
 use std::process::Command;
 
 use polyfw::{
-    ErrorKind, FirmwareChoice, FirmwareTarget, Options, Profile, ProgressEvent, Project, StageKind,
+    CommandRequest, ErrorKind, FirmwareChoice, FirmwareTarget, LocalConfig, Options, Profile,
+    ProgressEvent, Project, StageKind,
 };
 
 #[allow(dead_code)]
 mod support;
+
+#[test]
+fn local_overrides_are_optional_snapshots_and_cannot_repair_or_extend_the_registry() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let nested = root.join("subdir");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("polyfw.local.toml"), "not a project").unwrap();
+    let base = root.join("polyfw.toml");
+    let local = root.join("polyfw.local.toml");
+    let source = r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+chip = "original"
+target = "host-tuple"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+"#;
+    fs::write(&base, source).unwrap();
+    fs::write(
+        &local,
+        "[platforms.board]\nchip = 'mine'\n[firmwares.demo]\npackage = 'custom'",
+    )
+    .unwrap();
+    let project = Project::discover(&nested).unwrap();
+    assert_eq!(project.firmware("demo").unwrap().chip, "mine");
+    assert_eq!(project.firmware("demo").unwrap().package, "custom");
+    assert_eq!(project.platforms().next().unwrap().1.target, "host-tuple");
+    assert_eq!(
+        Project::open_with(root, LocalConfig::Ignore)
+            .unwrap()
+            .firmware("demo")
+            .unwrap()
+            .chip,
+        "original"
+    );
+
+    fs::write(&base, source.replace("original", "")).unwrap();
+    assert_eq!(
+        Project::open(root).unwrap_err().kind(),
+        ErrorKind::Configuration
+    );
+    fs::write(&base, source).unwrap();
+    for invalid in [
+        "config-version = '0.3.0'",
+        "min-polyfw-version = '0.3.0'",
+        "[platforms.other]\nchip = 'mine'\ntarget = 'host-tuple'",
+        "[firmwares.other]\npackage = 'demo'\nplatform = 'board'",
+        "[firmwares.demo]\nplatform = 'missing'",
+        "[platforms.board]\nchip = ''",
+        "[config.vscode]\nenable = true",
+        "[config]\nlocal-dependencies = 1",
+    ] {
+        fs::write(&local, invalid).unwrap();
+        let error = Project::open(root).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Configuration);
+        assert!(error.to_string().contains("polyfw.local.toml"), "{error}");
+    }
+    assert!(Project::discover_with(&nested, LocalConfig::Ignore).is_ok());
+    assert_eq!(project.firmware("demo").unwrap().chip, "mine");
+}
+
+#[test]
+fn command_aliases_resolve_once_and_local_overrides_replace_the_whole_list() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(
+        root.join("polyfw.toml"),
+        r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+chip = "chip"
+target = "host-tuple"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+[commands.flash]
+alias = ["ocd", "f"]
+program = "openocd"
+[commands.size]
+alias = "z"
+program = "measure"
+"#,
+    )
+    .unwrap();
+    let local = root.join("polyfw.local.toml");
+    fs::write(
+        &local,
+        "[commands.flash]\nalias = 'burn'\n[commands.size]\nalias = []\n\
+         [commands.private]\nalias = ['f', 'my-2']\nprogram = 'mine'",
+    )
+    .unwrap();
+
+    let shared = Project::open_with(root, LocalConfig::Ignore).unwrap();
+    let commands = shared.commands().collect::<Vec<_>>();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0].name, "flash");
+    assert_eq!(commands[0].aliases, ["ocd", "f"]);
+    assert_eq!(commands[1].aliases, ["z"]);
+    let prepare = |project: &Project, name: &str| {
+        project.prepare_command(CommandRequest::new(name), Options::default())
+    };
+    for name in ["flash", "ocd", "f"] {
+        assert_eq!(prepare(&shared, name).unwrap().get_program(), "openocd");
+    }
+    let project = Project::open(root).unwrap();
+    for (name, program) in [
+        ("flash", "openocd"),
+        ("burn", "openocd"),
+        ("f", "mine"),
+        ("my-2", "mine"),
+        ("size", "measure"),
+    ] {
+        assert_eq!(prepare(&project, name).unwrap().get_program(), program);
+    }
+    for name in ["ocd", "z", "bur", "BURN"] {
+        let error = prepare(&project, name).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::UnknownCommand);
+    }
+    fs::write(&local, "[commands.size]\nalias = 'ocd'").unwrap();
+    let error = Project::open(root).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Configuration);
+    for part in ["polyfw.local.toml", "size", "flash", "ocd"] {
+        assert!(error.to_string().contains(part), "{error}");
+    }
+}
+
+#[test]
+fn preparing_a_command_only_picks_when_allowed_and_resolves_the_inherited_working_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("work")).unwrap();
+    fs::write(
+        root.join("polyfw.toml"),
+        r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[platforms.board]
+chip = "chip"
+target = "host-tuple"
+working-dir = "work"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+[commands.saved]
+program = "tool"
+args = ["${firmware.id}"]
+[commands.picked]
+program = "${project.root}/tool"
+allow-selection-args = true
+working-dir = "${working-dir}"
+args = ["${firmware.id}", "${profile}"]
+"#,
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    assert_eq!(
+        project
+            .commands()
+            .map(|cmd| (cmd.name, cmd.allow_selection_args))
+            .collect::<Vec<_>>(),
+        [("picked", true), ("saved", false)]
+    );
+    let mut calls = 0;
+    let mut picker = |request: polyfw::PickRequest<'_>| {
+        calls += 1;
+        Ok(Some(request.firmwares[0].id.into()))
+    };
+    let error = project
+        .prepare_command(
+            CommandRequest::new("saved"),
+            Options::default().with_picker(&mut picker),
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::SelectionRequired);
+    let command = project
+        .prepare_command(
+            CommandRequest::new("picked"),
+            Options::default().with_picker(&mut picker),
+        )
+        .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(
+        std::path::Path::new(command.get_program()),
+        project.root().join("tool")
+    );
+    assert_eq!(
+        command.get_current_dir().unwrap(),
+        project.root().join("work")
+    );
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["demo", "dev"]);
+    assert!(!root.join(".polyfw-state").exists());
+}
+
+#[test]
+fn command_artifact_scope_distinguishes_expected_paths_from_checked_images() {
+    if !in_isolated_cargo_environment(
+        "command_artifact_scope_distinguishes_expected_paths_from_checked_images",
+        |_| {},
+    ) {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(
+        root.join("rust-toolchain.toml"),
+        include_str!("../rust-toolchain.toml"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        r#"
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2024"
+[[bin]]
+name = "other-name"
+path = "image.rs"
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("image.rs"), "fn main() {}").unwrap();
+    let source = r#"
+config-version = "0.3.0"
+min-polyfw-version = "0.3.0"
+[config.vscode]
+enabled = false
+[platforms.board]
+target = "host-tuple"
+chip = "chip"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+"#;
+    fs::write(root.join("polyfw.toml"), source).unwrap();
+    fs::write(
+        root.join("polyfw.local.toml"),
+        "[firmwares.demo]\ntarget-dir = 'local out'\n",
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    let profile = "test".parse().unwrap();
+    project
+        .save_selection(Some("demo"), Some(&profile), Options::default())
+        .unwrap();
+    let expected = project
+        .artifact(FirmwareChoice::WithSaved(None), None, Options::default())
+        .unwrap();
+    assert!(!expected.exists);
+    assert!(
+        expected
+            .path
+            .ancestors()
+            .any(|path| path.ends_with("local out"))
+    );
+    assert_eq!(
+        expected.path.parent().unwrap().file_name().unwrap(),
+        "debug"
+    );
+    let error = project
+        .prepare_inline_command("tool", &["${elf}".into()])
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::MissingArtifact);
+    assert!(error.to_string().contains("plfw build demo --profile test"));
+    assert!(!expected.path.exists());
+
+    fs::write(
+        root.join("polyfw.toml"),
+        format!(
+            "{source}\n[firmwares.unrelated]\nplatform = 'board'\n\
+                 package = 'unrelated'\nworking-dir = 'absent'\n"
+        ),
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    let command = project
+        .prepare_inline_command(
+            "tool",
+            &[
+                "${firmware.bin}".into(),
+                "${profile}".into(),
+                "${elf-path}".into(),
+            ],
+        )
+        .unwrap();
+    let args = command.get_args().collect::<Vec<_>>();
+    assert_eq!(&args[..2], ["other-name", "test"]);
+    assert_eq!(args[2], expected.path);
+    let error = project
+        .prepare_inline_command("tool", &["${elf}".into()])
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Cargo);
+    assert!(error.to_string().contains("absent"), "{error}");
+}
 
 fn in_isolated_cargo_environment(test: &str, configure: impl FnOnce(&mut Command)) -> bool {
     const CHILD: &str = "POLYFW_TEST_LIBRARY_CHILD";

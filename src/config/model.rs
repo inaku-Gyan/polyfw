@@ -5,6 +5,39 @@ use serde::{Deserialize, Serialize};
 
 const REGISTRY_NAME_PATTERN: &str = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$";
 
+pub(super) const VERSION_FIELDS: [&str; 2] = ["config-version", "min-polyfw-version"];
+
+// A local file supplies only the fields it replaces. Keep their types and descriptions
+// in sync with the registry without maintaining a second set of partial model types.
+pub(super) fn local_schema(schema: &mut schemars::Schema) {
+    fn partial(schema: &mut schemars::Schema) {
+        for key in ["required", "minProperties", "default"] {
+            schema.remove(key);
+        }
+        schemars::transform::transform_subschemas(&mut partial, schema);
+    }
+    partial(schema);
+    schema.insert(
+        "$id".into(),
+        concat!(
+            "https://raw.githubusercontent.com/inaku-Gyan/polyfw/v",
+            env!("CARGO_PKG_VERSION"),
+            "/assets/polyfw.local.schema.json"
+        )
+        .into(),
+    );
+    schema.insert("title".into(), "polyfw local overrides".into());
+    schema.insert("description".into(),
+        "Optional overrides for polyfw.toml. Platform and firmware IDs must already exist in the project.".into());
+    let fields = schema
+        .get_mut("properties")
+        .and_then(|v| v.as_object_mut())
+        .expect("registry schema has properties");
+    for key in VERSION_FIELDS {
+        fields.remove(key);
+    }
+}
+
 /// Project configuration for registered embedded firmware.
 /// Cargo metadata additionally validates firmware workspace membership and binary targets at runtime.
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -31,6 +64,14 @@ pub(crate) struct Registry {
     #[serde(default)]
     pub(crate) config: Config,
 
+    /// Literal string values available as `${vars.NAME}` in command templates.
+    #[serde(default)]
+    pub(crate) vars: BTreeMap<String, String>,
+    /// Project commands available by name or alias through `plfw exec NAME`.
+    #[serde(default)]
+    #[schemars(extend("propertyNames" = {"type": "string", "pattern": REGISTRY_NAME_PATTERN}))]
+    pub(crate) commands: BTreeMap<String, CommandConfig>,
+
     /// Reusable hardware/compiler settings, keyed by platform ID such as demo-board.
     #[schemars(extend("minProperties" = 1, "propertyNames" = {
         "type": "string",
@@ -45,6 +86,55 @@ pub(crate) struct Registry {
         "pattern": REGISTRY_NAME_PATTERN,
     }))]
     pub(crate) firmwares: BTreeMap<String, Firmware>,
+}
+
+/// One process launched directly from the project, with single-pass template expansion.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct CommandConfig {
+    /// Optional description shown by `plfw exec --list`.
+    pub(crate) description: Option<String>,
+    /// One alias or an array of aliases. Names and aliases must be unique across project
+    /// commands. A local override replaces all aliases. Use an empty array to clear them.
+    #[serde(default, rename = "alias", deserialize_with = "deserialize_aliases")]
+    #[schemars(schema_with = "alias_schema")]
+    pub(crate) aliases: Vec<String>,
+    /// Executable name on PATH or path relative to the project root or absolute.
+    pub(crate) program: String,
+    /// Each string supplies one argument. No shell splitting or quoting is applied.
+    #[serde(default)]
+    pub(crate) args: Vec<String>,
+    /// Additional environment variables. Values support templates.
+    #[serde(default)]
+    pub(crate) env: BTreeMap<String, String>,
+    /// Child working directory, absolute or relative to the project root. Defaults to the root.
+    pub(crate) working_dir: Option<String>,
+    /// Accept firmware, profile and --select arguments and allow an interactive firmware picker.
+    /// By default a template needing firmware data requires a saved selection.
+    #[serde(default)]
+    pub(crate) allow_selection_args: bool,
+}
+
+fn deserialize_aliases<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "a command alias or an array of aliases")]
+    enum Aliases {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Aliases::deserialize(deserializer)? {
+        Aliases::One(name) => vec![name],
+        Aliases::Many(names) => names,
+    })
+}
+
+fn alias_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let name = serde_json::json!({"type": "string", "pattern": REGISTRY_NAME_PATTERN});
+    schemars::json_schema!({
+        "oneOf": [name, {"type": "array", "items": name, "uniqueItems": true}]
+    })
 }
 
 /// Project-wide checking and editor settings.
@@ -96,6 +186,9 @@ impl Default for VscodeConfig {
 #[derive(Debug, Default, Deserialize, Clone, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Platform {
+    /// Literal string values available as `${platform.vars.NAME}` for this platform.
+    #[serde(default)]
+    pub(crate) vars: BTreeMap<String, String>,
     /// Optional human-readable label for platform information, independent of firmware descriptions.
     pub(crate) description: Option<String>,
     /// Explicit Cargo compilation target, including host-tuple or a custom JSON target.
@@ -121,6 +214,9 @@ pub(crate) struct Platform {
 #[derive(Debug, Default, Deserialize, Clone, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Firmware {
+    /// Literal string values available as `${firmware.vars.NAME}` for this firmware.
+    #[serde(default)]
+    pub(crate) vars: BTreeMap<String, String>,
     /// Optional human-readable label for firmware lists and the picker.
     /// Omission leaves the firmware without a description; it does not inherit the platform's.
     pub(crate) description: Option<String>,

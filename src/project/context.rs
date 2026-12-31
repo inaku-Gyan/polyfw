@@ -7,7 +7,7 @@ use crate::cargo::{
     model::{FirmwareCargo, Selection},
 };
 use crate::config::{
-    REGISTRY_FILE,
+    LocalConfig, REGISTRY_FILE,
     model::{Firmware, Registry},
 };
 use crate::{Error, ErrorKind, Result};
@@ -66,11 +66,11 @@ pub(crate) struct Context {
 impl Context {
     #[cfg(test)]
     pub(crate) fn load(root: PathBuf) -> Result<Self> {
-        Self::load_config(root)?.resolved()
+        Self::load_config(root, LocalConfig::Load)?.resolved()
     }
 
-    pub(crate) fn load_config(root: PathBuf) -> Result<Self> {
-        let registry = Registry::load(&root)?;
+    pub(crate) fn load_config(root: PathBuf, local: LocalConfig) -> Result<Self> {
+        let registry = Registry::load(&root, local)?;
         Ok(Self {
             root,
             registry,
@@ -751,6 +751,8 @@ mod tests {
                 config_version: CLI_VERSION.into(),
                 min_polyfw_version: CLI_VERSION.into(),
                 config: Config::default(),
+                commands: BTreeMap::new(),
+                vars: BTreeMap::new(),
                 platforms: BTreeMap::from([(
                     "test-platform".into(),
                     Platform {

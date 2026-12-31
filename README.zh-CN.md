@@ -20,6 +20,7 @@
 - 通过**固件注册表**将可选固件关联到平台。平台指定编译目标和调试探针使用的芯片型号，支持配置 Cargo 的工作目录和产物目录。
 - **跨工作区检查**覆盖固件及其可达的本地依赖，包括格式检查、面向 MCU 和主机的 Clippy 检查，以及主机测试。
 - 可以**保存固件与构建 profile 的选择**，并查看解析后的 ELF 路径。
+- 通过名称或别名直接运行[项目命令](docs/usage.md#run-a-project-command)，将选中固件的 ELF 传给 OpenOCD、pyOCD 等工具，并在[本地配置](docs/configuration.md#local-overrides)中覆盖工具路径。
 - 通过 probe-rs **烧录并读取日志**，还可以生成 VS Code 调试配置。
 
 Cargo 管理工作区成员、配置合并、编译器参数、依赖和构建 profile。polyfw 协调固件开发流程。

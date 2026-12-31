@@ -2,6 +2,7 @@
 
 mod args;
 mod dispatch;
+mod exec;
 mod json;
 mod probe;
 mod ui;
@@ -21,6 +22,7 @@ fn advice(error: &polyfw::Error) -> &'static str {
     match error.kind() {
         ErrorKind::ProjectRoot => "; use --project-root <DIR>",
         ErrorKind::UnknownFirmware => "; run plfw info for valid names",
+        ErrorKind::SelectionRequired => ". Run `plfw select` to save a firmware",
         ErrorKind::StaleSelection => {
             ";\n    run `plfw select [FIRMWARE]` to replace it or `plfw select --clear` to reset selection"
         }
@@ -45,7 +47,7 @@ fn main() -> ExitCode {
             .print_help()
             .map(|()| ExitCode::SUCCESS)
             .map_err(Into::into),
-        Some(task) => dispatch::run(task, cli.project_root.as_deref(), &ui),
+        Some(task) => dispatch::run(task, cli.project_root.as_deref(), cli.no_local, &ui),
     };
     match result {
         Ok(exit) => exit,

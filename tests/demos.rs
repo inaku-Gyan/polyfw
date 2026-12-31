@@ -82,7 +82,7 @@ fn copy_project(source: &Path, destination: &Path) {
         let entry = entry.unwrap();
         if matches!(
             entry.file_name().to_str(),
-            Some("target" | ".polyfw-state" | ".vscode")
+            Some("target" | ".polyfw-state" | ".vscode" | "polyfw.local.toml")
         ) {
             continue;
         }
@@ -586,6 +586,45 @@ fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashin
     let image = artifact(&report, "led-demo", profile)["path"]
         .as_str()
         .unwrap();
+    example.append_source(
+        "polyfw.toml",
+        r#"
+[commands.image]
+program = "probe-rs"
+allow-selection-args = true
+args = ["${elf}", "${elf-path}", "${firmware.bin}", "${profile}", "${target-dir}", "${working-dir}"]
+"#,
+    );
+    let preview = example.run(&["x", "image", "--dry-run"]);
+    let preview = String::from_utf8(preview.stdout).unwrap();
+    assert_eq!(
+        preview.matches(&format!("{image:?}")).count(),
+        2,
+        "{preview}"
+    );
+    assert!(
+        preview.contains(r#""led-demo", "release-debug""#),
+        "{preview}"
+    );
+    let directory = report["firmwares"]["led-demo"]["target_dir"]
+        .as_str()
+        .unwrap();
+    assert!(preview.contains(&format!("{directory:?}")), "{preview}");
+    let state = example.root.join(".polyfw-state/selected");
+    let previous = fs::read(&state).unwrap();
+    let editor = example.root.join(".vscode/launch.json");
+    let previous_editor = fs::read(&editor).unwrap();
+    example.run(&[
+        "exec",
+        "image",
+        "--select",
+        "buzzer-demo",
+        "--profile",
+        profile,
+        "--dry-run",
+    ]);
+    assert_eq!(fs::read(&state).unwrap(), previous);
+    assert_eq!(fs::read(&editor).unwrap(), previous_editor);
     let launch: serde_json::Value =
         serde_json::from_slice(&fs::read(example.root.join(".vscode/launch.json")).unwrap())
             .unwrap();
@@ -614,6 +653,22 @@ fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashin
         succeeded(
             example
                 .command(&["flash"])
+                .env("PATH", &path)
+                .env("POLYFW_TEST_PROBE_LOG", &log)
+                .env("POLYFW_TEST_PROBE_STATUS", "0")
+                .output()
+                .unwrap(),
+        );
+        let invocation = fs::read_to_string(&log).unwrap();
+        let mut fields = invocation.split_terminator('\0');
+        assert_eq!(Path::new(fields.next().unwrap()), example.root);
+        assert_eq!(
+            fields.collect::<Vec<_>>(),
+            ["download", "--chip", chip, image, "--verify", "--reset"],
+        );
+        succeeded(
+            example
+                .command(&["exec", "image"])
                 .env("PATH", path)
                 .env("POLYFW_TEST_PROBE_LOG", &log)
                 .env("POLYFW_TEST_PROBE_STATUS", "0")
@@ -621,11 +676,17 @@ fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashin
                 .unwrap(),
         );
         let invocation = fs::read_to_string(log).unwrap();
-        let mut fields = invocation.split_terminator('\0');
-        assert_eq!(Path::new(fields.next().unwrap()), example.root);
         assert_eq!(
-            fields.collect::<Vec<_>>(),
-            ["download", "--chip", chip, image, "--verify", "--reset"],
+            invocation.split_terminator('\0').collect::<Vec<_>>(),
+            [
+                example.root.to_str().unwrap(),
+                image,
+                image,
+                "led-demo",
+                profile,
+                directory,
+                example.root.to_str().unwrap(),
+            ]
         );
     }
 }
@@ -634,6 +695,18 @@ fn multi_firmware_example_uses_the_built_profile_image_for_debugging_and_flashin
 #[test]
 fn multi_firmware_example_rejects_images_shared_across_profiles() {
     let example = Example::new("multi-firmware");
+    example.append_source(
+        "polyfw.toml",
+        r#"
+[commands.flash-tool]
+program = "probe-rs"
+allow-selection-args = true
+args = ["${elf}"]
+[commands.editor]
+program = "other"
+allow-selection-args = true
+"#,
+    );
     let manifest = example.root.join("firmwares/buzzer-demo/Cargo.toml");
     let source = fs::read_to_string(&manifest).unwrap();
     fs::write(
@@ -683,6 +756,20 @@ fn multi_firmware_example_rejects_images_shared_across_profiles() {
         assert_eq!(fs::read(&state).unwrap(), previous_state);
         assert_eq!(fs::read(&launch).unwrap(), previous_launch);
 
+        failed(
+            example
+                .command(&[
+                    "exec",
+                    "editor",
+                    "--select",
+                    "led-demo",
+                    "--release",
+                    "--dry-run",
+                ])
+                .output()
+                .unwrap(),
+            "ambiguous firmware image",
+        );
         example.run(&["build", "buzzer-demo", "--profile", profile]);
         assert_eq!(
             alias.join("led-demo").canonicalize().unwrap(),
@@ -700,6 +787,16 @@ fn multi_firmware_example_rejects_images_shared_across_profiles() {
             );
             assert!(!probe_log.exists(), "{action} launched probe-rs");
         }
+        failed(
+            example
+                .command(&["x", "flash-tool", "led-demo", "--release"])
+                .env("PATH", &probe_path)
+                .env("POLYFW_TEST_PROBE_LOG", &probe_log)
+                .output()
+                .unwrap(),
+            "ambiguous firmware image",
+        );
+        assert!(!probe_log.exists());
         fs::remove_file(&alias).unwrap();
     }
 

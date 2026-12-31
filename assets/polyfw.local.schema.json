@@ -1,0 +1,262 @@
+{
+  "$id": "https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.6.1/assets/polyfw.local.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "polyfw local overrides",
+  "description": "Optional overrides for polyfw.toml. Platform and firmware IDs must already exist in the project.",
+  "type": "object",
+  "properties": {
+    "commands": {
+      "description": "Project commands available by name or alias through `plfw exec NAME`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/CommandConfig"
+      },
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      }
+    },
+    "config": {
+      "description": "Optional tool settings; omitted values keep their defaults.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Config"
+        }
+      ]
+    },
+    "firmwares": {
+      "description": "Selectable software entries, keyed by firmware ID such as `led-demo` or `buzzer-demo`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/Firmware"
+      },
+      "propertyNames": {
+        "description": "ID starting with a lowercase letter, followed by lowercase letters, digits or single hyphens.",
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      }
+    },
+    "platforms": {
+      "description": "Reusable hardware/compiler settings, keyed by platform ID such as demo-board.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/Platform"
+      },
+      "propertyNames": {
+        "description": "ID starting with a lowercase letter, followed by lowercase letters, digits or single hyphens.",
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      }
+    },
+    "vars": {
+      "description": "Literal string values available as `${vars.NAME}` in command templates.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "CommandConfig": {
+      "description": "One process launched directly from the project, with single-pass template expansion.",
+      "type": "object",
+      "properties": {
+        "alias": {
+          "description": "One alias or an array of aliases. Names and aliases must be unique across project\ncommands. A local override replaces all aliases. Use an empty array to clear them.",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "uniqueItems": true
+            }
+          ]
+        },
+        "allow-selection-args": {
+          "description": "Accept firmware, profile and --select arguments and allow an interactive firmware picker.\nBy default a template needing firmware data requires a saved selection.",
+          "type": "boolean"
+        },
+        "args": {
+          "description": "Each string supplies one argument. No shell splitting or quoting is applied.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "description": "Optional description shown by `plfw exec --list`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "Additional environment variables. Values support templates.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "program": {
+          "description": "Executable name on PATH or path relative to the project root or absolute.",
+          "type": "string"
+        },
+        "working-dir": {
+          "description": "Child working directory, absolute or relative to the project root. Defaults to the root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Config": {
+      "description": "Project-wide checking and editor settings.",
+      "type": "object",
+      "properties": {
+        "local-dependencies": {
+          "description": "Directory globs selecting reachable path packages for fmt, lint, test, verify\nand detailed info. Defaults to `[\"./**\"]`; `[]` selects no dependency packages.\nThe firmware itself is always included; registry and Git dependencies are excluded.\n\nMatch each package's canonical Cargo.toml directory. Relative patterns start\nbeside polyfw.toml; absolute paths and leading `..` can include external packages.\n`shared` matches only that directory, `shared/*` its immediate children, and\n`shared/**` the directory and all descendants. Literal prefixes are canonicalized;\n`..` must precede wildcards. Unmatched valid patterns select nothing; invalid\npatterns are errors. These globs select checks, not Cargo's dependency builds.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vscode": {
+          "description": "Editor-file management when saving or clearing firmware selection.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/VscodeConfig"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Firmware": {
+      "description": "A selectable software entry referring to one platform and Cargo package.",
+      "type": "object",
+      "properties": {
+        "bin": {
+          "description": "Firmware binary target name. Omit only if the package declares exactly one binary,\ncounting feature-gated binaries independently of Cargo's default-run setting.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "build-dir": {
+          "description": "Intermediate/cache directory overriding the platform; relative to `polyfw.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Optional human-readable label for firmware lists and the picker.\nOmission leaves the firmware without a description; it does not inherit the platform's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "package": {
+          "description": "Cargo package name in the workspace discovered from the effective working directory.\nIt must declare at least one firmware binary.",
+          "type": "string"
+        },
+        "platform": {
+          "description": "Platform ID declared in this registry's platforms table.",
+          "type": "string"
+        },
+        "target-dir": {
+          "description": "Final-output directory overriding the platform; relative to `polyfw.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vars": {
+          "description": "Literal string values available as `${firmware.vars.NAME}` for this firmware.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "working-dir": {
+          "description": "Cargo working directory overriding the platform; relative to `polyfw.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Platform": {
+      "description": "Reusable hardware and compilation settings, independent of Cargo workspace ownership.",
+      "type": "object",
+      "properties": {
+        "build-dir": {
+          "description": "Default intermediate/cache directory override (Cargo 1.91+). Omit at both levels\nto retain Cargo's configuration/environment defaults. Relative to `polyfw.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chip": {
+          "description": "probe-rs chip name for hardware commands and editor sessions, for example `STM32H723VGTx`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Optional human-readable label for platform information, independent of firmware descriptions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "Explicit Cargo compilation target, including host-tuple or a custom JSON target.",
+          "type": "string"
+        },
+        "target-dir": {
+          "description": "Default final-output directory override. Omit at both levels for Cargo defaults.\nRelative to `polyfw.toml`, independently of `working-dir`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vars": {
+          "description": "Literal string values available as `${platform.vars.NAME}` for this platform.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "working-dir": {
+          "description": "Default Cargo working directory. Firmware may override it. Defaults to `\".\"` beside\n`polyfw.toml` when omitted at both levels; absolute paths and `..` are supported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "VscodeConfig": {
+      "description": "VS Code launch-file generation settings.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Replace the entire `.vscode/launch.json` on selection save and delete it on clear.\nDefaults to true. Set false to leave editor files untouched, including existing\nfiles generated while this option was enabled.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -3,8 +3,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use polyfw::{
-    Check, FirmwareChoice, FirmwareTarget, InfoQuery, Options, OutputMode, PickRequest,
-    ProgressEvent, Project, SavedSelection,
+    Check, ErrorKind, FirmwareChoice, FirmwareTarget, InfoQuery, LocalConfig, Options, OutputMode,
+    PickRequest, ProgressEvent, Project, SavedSelection,
 };
 
 use crate::Result;
@@ -14,13 +14,19 @@ use crate::ui::Ui;
 
 const ACTION_PICKER_HINT: &str = "pass a firmware name or run plfw select in a terminal";
 
-pub(crate) fn run(task: Task, root: Option<&Path>, ui: &Ui) -> Result<ExitCode> {
-    if let Task::Schema { output } = task {
-        match output {
-            Some(path) => polyfw::write_configuration_schema(path)?,
-            None => io::stdout()
-                .lock()
-                .write_all(polyfw::configuration_schema()?.as_bytes())?,
+pub(crate) fn run(task: Task, root: Option<&Path>, no_local: bool, ui: &Ui) -> Result<ExitCode> {
+    if let Task::Schema { output, local } = task {
+        match (output, local) {
+            (Some(path), true) => polyfw::write_local_configuration_schema(path)?,
+            (Some(path), false) => polyfw::write_configuration_schema(path)?,
+            (None, _) => {
+                let schema = if local {
+                    polyfw::local_configuration_schema()?
+                } else {
+                    polyfw::configuration_schema()?
+                };
+                io::stdout().lock().write_all(schema.as_bytes())?;
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -42,16 +48,26 @@ pub(crate) fn run(task: Task, root: Option<&Path>, ui: &Ui) -> Result<ExitCode> 
     if let Task::Init = task {
         let root = directory.join(root.unwrap_or(Path::new(".")));
         let report = polyfw::initialize(root)?;
-        ui.initialized(
-            &report.configuration,
-            &report.state_ignore,
-            report.state_ignore_created,
-        );
+        ui.initialized(&report);
         return Ok(ExitCode::SUCCESS);
     }
+    let local = if no_local {
+        LocalConfig::Ignore
+    } else {
+        LocalConfig::Load
+    };
     let project = match root {
-        Some(root) => Project::open(directory.join(root))?,
-        None => Project::discover(directory)?,
+        Some(root) => Project::open_with(directory.join(root), local)?,
+        None => match Project::discover_with(directory, local) {
+            Err(error)
+                if error.kind() == ErrorKind::ProjectRoot
+                    && let Task::Exec(args) = &task
+                    && let Some(unknown) = &args.direct =>
+            {
+                unknown.exit()
+            }
+            result => result?,
+        },
     };
     run_project(&project, task, ui)
 }
@@ -78,6 +94,7 @@ fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {
         .with_progress(&mut progress)
         .on_selection_saved(&mut saved);
     match task {
+        Task::Exec(args) => return crate::exec::run(project, args, options, ui),
         Task::Info { firmware, json } => {
             let query = match &firmware {
                 None => InfoQuery::Overview,

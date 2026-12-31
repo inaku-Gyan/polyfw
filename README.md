@@ -22,6 +22,8 @@
 - **Checks across workspaces:** run formatting checks, MCU and host Clippy, and host tests for
   firmware and reachable local dependencies.
 - **Saved selections:** choose a firmware and profile and inspect resolved ELF paths.
+- Run [project commands](docs/usage.md#run-a-project-command) by name or alias. Pass the
+  selected ELF to OpenOCD or pyOCD and set [local tool paths](docs/configuration.md#local-overrides).
 - **Flash and debug:** flash and monitor through probe-rs; generate optional VS Code debug configurations.
 
 Cargo owns workspace membership, configuration merging, compiler flags, dependencies and profiles.

@@ -57,6 +57,7 @@ use the consuming workspaces' pins rather than inheriting the compiler used to r
 | `src/cli/` | Arguments, dispatch, terminal output, JSON encoding and hardware subprocesses |
 | `src/config/` | Configuration model, Schema, version preflight and dependency path patterns |
 | `src/project/` | Project discovery, queries, workflows, selection state and editor files |
+| `src/project/command.rs`, `src/cli/exec.rs` | Command templates, selection and Cargo scope, process preparation and execution |
 | `src/project/init.rs`, `assets/polyfw.toml` | Configuration template and exclusive initialization |
 | `src/cargo/` | Cargo context and metadata, dependency scopes, stage planning and ELF paths |
 | `src/process.rs` | Stage execution, progress and child output |
@@ -79,7 +80,7 @@ Each description has one source:
 | Surface | Source to edit | Follow-up |
 | --- | --- | --- |
 | CLI help | Documentation comments and help strings in `src/cli/args.rs` | Inspect `just run help COMMAND` |
-| Configuration Schema | Model comments and schema annotations in `src/config/model.rs` | Run `just schema` and commit `assets/polyfw.schema.json` |
+| Configuration schemas | Model comments and schema annotations in `src/config/model.rs` | Run `just schema` and commit `assets/polyfw.schema.json` and `assets/polyfw.local.schema.json` |
 | Rust API | Rustdoc on the public items exported by `src/lib.rs` | Run `cargo doc --locked --no-deps --no-default-features` |
 | Installation and navigation | `README.md` | Keep relative guide links usable in source, crate and binary archives |
 | Configuration rules | `docs/configuration.md` | Match model defaults, Cargo requirements and validation |
@@ -176,7 +177,8 @@ just test-demos
 Use `just test-demos minimal --nocapture` to run the minimal project's tests with live output.
 The recipe forwards test-name filters and harness options after Cargo's `--` separator.
 
-`tests/demos.rs` copies the checked-in projects into temporary directories and invokes the
+`tests/demos.rs` copies the checked-in projects into temporary directories, skips personal
+`polyfw.local.toml` overrides and invokes the
 built `plfw` executable. It exercises real MCU builds, host tests, selection, external
 workspace members and dependency scopes. The tests check reported artifact paths, platform
 targets and chips, and linked 32-bit ARM ELF executables with Thumb entry points in flash, including

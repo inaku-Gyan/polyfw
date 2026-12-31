@@ -7,7 +7,8 @@ The commands below use its `led-demo` and `buzzer-demo` firmware targets, which 
 
 ## Command overview
 
-Run `plfw help COMMAND` for the installed version's arguments and examples.
+Run `plfw help COMMAND` for a built-in command's arguments and examples.
+Use `plfw exec --list` to discover [project commands and aliases](#run-a-project-command).
 
 | Command | Purpose | Aliases |
 | --- | --- | --- |
@@ -26,9 +27,10 @@ Run `plfw help COMMAND` for the installed version's arguments and examples.
 | `verify` | Check formatting, run Clippy, then run host tests | `v` |
 | `lock` | Synchronize Cargo lockfiles | |
 | `clean` | Remove firmware artifacts | |
-| `schema` | Print or write the project configuration's JSON Schema | |
+| `exec` | Run a project or inline command with template variables | `x` |
+| `schema` | Print or write the project or local override JSON Schema | |
 
-`plfw` does not forward arbitrary Cargo arguments. Define targets, features and profiles in the
+Built-in build and check commands do not forward arbitrary Cargo arguments. Define targets, features and profiles in the
 consuming project, or invoke Cargo directly when an operation needs different flags.
 
 ## Choose a project
@@ -43,6 +45,11 @@ plfw --project-root /path/to/firmware-demos info
 `--project-root` is global and can appear before or after the command. Relative values start
 at the caller's working directory; the last explicit value wins. An invalid explicit root or
 the nearest invalid configuration fails instead of falling back to another project.
+
+Project commands apply [local overrides](configuration.md#local-overrides) from the selected
+root by default. Pass the global `--no-local` flag to skip that file, for example
+`plfw --no-local build led-demo`. This still reads the same saved selection. Saving and clearing
+use the active configuration's VS Code policy, so check it before bypassing an editor override.
 
 `init` uses the exact current directory or explicit root without searching ancestors. See
 [configuration initialization](configuration.md#initialize-a-configuration) for its creation rules.
@@ -193,6 +200,7 @@ Opening a project validates the whole `polyfw.toml`. Cargo validation follows th
 | `info` overview and `--all-firmwares` | All registered firmwares |
 | `run`, `flash`, `attach`, and any selection save that generates a debug configuration | All registered firmwares, to check for [shared image paths](#flash-and-monitor) |
 | Standalone `select` with editor generation disabled, `select --clear`, and `reset` without a managed editor save | Configuration only |
+| `exec` | [Depends on the variables used](#run-a-project-command) and whether saving requires editor generation |
 
 Cargo may load other members of the selected workspace. Checks and firmware details also follow
 the [configured local dependency scope](configuration.md#select-local-dependencies-for-checks).
@@ -297,6 +305,71 @@ release and custom-profile artifacts can remain. `clean --all-firmwares` perform
 cleaning for each distinct directory context, across targets and profiles. Shared intermediate
 and final directories can include other packages, platforms and manual Cargo builds. The command
 shows registered firmware sharing the directories; it does not establish an isolated cleanup scope.
+
+## Run a project command
+
+Run a configured tool by name or alias with `plfw NAME`, `plfw exec NAME` or `plfw x NAME`.
+All three forms use the same arguments, templates and selection rules. With the
+[example commands](configuration.md#project-commands) in `polyfw.toml`, try these commands
+from the project root.
+
+```sh
+plfw exec --list
+plfw select led-demo --release
+plfw build
+plfw size
+plfw sz -- --format=sysv
+plfw fo led-demo -r --dry-run
+plfw x fp --dry-run
+```
+
+Removing `--dry-run` from either flash example lets that tool program the connected board.
+Only run commands from trusted projects. Preview shows the expanded program, each argument
+and the working directory. It resolves templates, including environment values, and performs
+the same Cargo and image checks. It skips process launch and writes no selection or editor
+files, even with `--select`. Launch-time errors such as a missing executable can still occur.
+The preview omits environment values. Arguments appear in full, so keep secrets out of them.
+
+`plfw exec --list` shows one entry per command in name order, with aliases in declaration
+order. Built-in names and aliases always take priority, even when their arguments are invalid.
+The list marks each conflicting name or alias as `(exec only)`. For example, if a project
+defines `flash` with aliases `f` and `burn`, `plfw f` runs the built-in flash command.
+Use `plfw burn`, `plfw exec flash` or `plfw x f` for the project's command.
+
+Names must match exactly. An unknown name never launches a suggested command or a program
+from `PATH`. A direct call with an unknown name exits with status 2. Explicit `exec` or `x`
+looks only at project names and aliases and exits with status 1 for an unknown name.
+`plfw fo --help` shows generic `exec` help without opening the project. Use
+`plfw fo -- --help` to append `--help` to the configured tool's arguments.
+
+Named commands append arguments after `--` verbatim. To run a one-off command, omit the name
+and supply the program after `--`. In that form the program and all arguments are templates.
+Quote them for your calling shell so polyfw receives the dollar signs.
+
+```sh
+plfw exec -- arm-none-eabi-size '${elf}'
+plfw x -- arm-none-eabi-objcopy -O binary '${elf}' '${elf}.bin'
+```
+
+- `--list` and templates using only `${project.root}` or project variables need no saved
+  selection or Cargo. A command uses a single firmware whenever it references firmware,
+  platform, profile or artifact values.
+- By default, including for inline commands, a required firmware must already be selected.
+  Run `plfw select` first. Named commands with `allow-selection-args = true` also accept a
+  firmware ID, `--dev`, `--release`, `--profile` and `--select`. They follow the usual
+  [picker and inheritance rules](#save-a-firmware-and-profile). Without a saved selection
+  or explicit ID, the picker opens only when a choice is needed. Explicit selection arguments
+  request a choice even if the templates use only project settings.
+- Declared firmware and platform fields, custom variables, `${profile}` and `${working-dir}`
+  need no Cargo metadata. `${firmware.bin}`, `${target-dir}` and `${elf-path}` resolve the
+  selected registration. `${elf}` requires an existing image and checks the whole registry
+  for [image conflicts](#flash-and-monitor). Saving with managed editor output also checks
+  the registry. No template builds the firmware or checks source freshness.
+
+The child runs directly with inherited standard streams and environment, with inherited
+`RUSTUP_TOOLCHAIN` cleared for project toolchain discovery. Command `env` entries apply last.
+The CLI returns the child's exit code. Shell syntax only has meaning if the selected program
+interprets it. Treat code passed to a shell or another interpreter as executable input.
 
 ## Flash and monitor
 

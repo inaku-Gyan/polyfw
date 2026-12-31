@@ -1,4 +1,5 @@
 mod artifact;
+mod command;
 pub(crate) mod context;
 mod info;
 mod init;
@@ -10,10 +11,11 @@ use std::io;
 use std::path::Path;
 
 use crate::cargo::model::Selection;
-use crate::{OutputMode, Profile, ProgressEvent, Result, RunReport};
+use crate::{LocalConfig, OutputMode, Profile, ProgressEvent, Result, RunReport};
 
 use context::{Context, discover_root, exact_root};
 
+pub use command::{CommandRequest, CommandSummary};
 pub use info::{Artifact, DependencyInfo, FirmwareInfo, PlatformInfo, ProjectInfo};
 pub use init::{InitReport, initialize};
 pub use selection::{
@@ -111,19 +113,29 @@ enum CargoScope {
 }
 
 impl Project {
-    /// Opens the registry in an exact directory.
+    /// Opens the registry and any local overrides in an exact directory.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
+        Self::open_with(root, LocalConfig::Load)
+    }
+
+    /// Opens an exact directory with the specified local configuration policy.
+    pub fn open_with(root: impl AsRef<Path>, local: LocalConfig) -> Result<Self> {
         let root = exact_root(root.as_ref())?;
         Ok(Self {
-            context: Context::load_config(root)?,
+            context: Context::load_config(root, local)?,
         })
     }
 
-    /// Opens the nearest registry in the ancestors of an existing directory.
+    /// Opens the nearest registry and any adjacent local overrides.
     pub fn discover(from_dir: impl AsRef<Path>) -> Result<Self> {
+        Self::discover_with(from_dir, LocalConfig::Load)
+    }
+
+    /// Discovers a registry with the specified local configuration policy.
+    pub fn discover_with(from_dir: impl AsRef<Path>, local: LocalConfig) -> Result<Self> {
         let root = discover_root(from_dir.as_ref())?;
         Ok(Self {
-            context: Context::load_config(root)?,
+            context: Context::load_config(root, local)?,
         })
     }
 
@@ -233,22 +245,30 @@ impl Project {
         let chosen =
             self.context
                 .choose_firmware(choice, profile, options.picker.as_deref_mut())?;
+        let context = self.resolve_for_choice(&chosen, scope)?;
+        let selection = context.select_firmware(chosen, options)?;
+        Ok((context, selection))
+    }
+
+    fn resolve_for_choice(
+        &self,
+        chosen: &selection::ChosenFirmware,
+        scope: CargoScope,
+    ) -> Result<Context> {
         let scope = if chosen.save && self.context.registry.config.vscode.enabled {
             CargoScope::Registry
         } else {
             scope
         };
-        let context = match scope {
-            CargoScope::Firmware => self.context.resolved_matching(|id, _| id == chosen.id)?,
+        match scope {
+            CargoScope::Firmware => self.context.resolved_matching(|id, _| id == chosen.id),
             CargoScope::Package => {
                 let package = &self.context.registry.firmwares[&chosen.id].package;
                 self.context
-                    .resolved_matching(|_, firmware| firmware.package == *package)?
+                    .resolved_matching(|_, firmware| firmware.package == *package)
             }
-            CargoScope::Registry => self.context.resolved()?,
-        };
-        let selection = context.select_firmware(chosen, options)?;
-        Ok((context, selection))
+            CargoScope::Registry => self.context.resolved(),
+        }
     }
 
     /// Reads saved state, including a firmware ID that has since been removed.

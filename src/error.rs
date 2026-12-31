@@ -16,6 +16,12 @@ pub enum ErrorKind {
     Initialization,
     InvalidProfile,
     UnknownFirmware,
+    /// The requested command is not configured.
+    UnknownCommand,
+    /// A command cannot be expanded with the given arguments and project context.
+    InvalidCommand,
+    /// A command needs an existing firmware image.
+    MissingArtifact,
     SelectionRequired,
     SelectionCancelled,
     SelectionPicker,

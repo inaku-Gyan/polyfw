@@ -183,10 +183,12 @@ The schema link and `config-version` use the running CLI's release version;
 [authoring minimum](#configuration-compatibility).
 
 Alongside the template, `init` creates `.polyfw-state/.gitignore` with a single `*` pattern.
-An existing regular file at that path supplies the project's custom rules. A path conflict, such
-as a symbolic link at `.polyfw-state` or its `.gitignore`, fails initialization. If initialization
-fails, `init` reports the affected path and rolls back the paths it created so you can fix the
-issue and retry. On success, it lists the files it created.
+An existing regular file at that path supplies the project's custom rules. `init` also adds
+`/polyfw.local.toml` to the project's root `.gitignore`, creating the file if needed. It
+preserves existing rules and recognizes either spelling with or without the leading slash.
+Commit the root ignore rule so it applies in every clone. A path conflict, including a symbolic
+link at `.polyfw-state` or either ignore file, fails initialization. On failure, `init` reports
+the affected path and rolls back the paths it created.
 
 The command is non-interactive and works without Cargo, Rust, Git or network access. After editing
 the template, add the [ignore entries below](#register-the-firmware-targets) and run `plfw info`
@@ -317,6 +319,7 @@ generated VS Code launch configuration.
 ```gitignore
 /target/
 /.vscode/launch.json
+/polyfw.local.toml
 ```
 
 The `*` pattern also ignores `.polyfw-state/.gitignore` itself. To share the state ignore rule with
@@ -335,6 +338,141 @@ plfw build --all-firmwares --release
 
 Connect the firmware before running `plfw flash`. See [hardware commands](usage.md#flash-and-monitor)
 for probe selection and image freshness.
+
+## Local overrides
+
+Create an optional `polyfw.local.toml` beside `polyfw.toml` for settings specific to your machine.
+In existing projects, add `/polyfw.local.toml` to the root `.gitignore` before creating the file.
+Only `init` edits ignore rules. To get completion in an editor with a development build, run
+`plfw schema --local --output polyfw.local.schema.json` and use the directive below.
+
+```toml
+#:schema ./polyfw.local.schema.json
+
+[config.vscode]
+enabled = false
+
+[firmwares.led-demo]
+target-dir = "/tmp/firmware-demos/led-demo"
+```
+
+polyfw first validates the shared file independently, then recursively merges tables and
+validates the result. Each local scalar or array replaces the entire corresponding value.
+Use `[]` to clear an array. Omitted keys retain their values. Local settings can change fields
+of registered platforms and firmwares. Only the shared file can declare versions or add or
+remove platform and firmware IDs.
+
+Use [`--no-local`](usage.md#choose-a-project) to reproduce the shared configuration, including
+when the local file is invalid. Both configurations use the same saved selection.
+
+## Project commands
+
+Define a tool once under `[commands.NAME]` and [run it by name or alias](usage.md#run-a-project-command).
+Command names and aliases follow the firmware ID naming rules and belong to the whole project.
+Every name and alias must be unique across project commands, including within one command.
+An alias refers to the same command with the same arguments and selection policy.
+Each command starts one program. Use a script for multi-step workflows. Review commands in
+both configuration files before running them.
+
+Use a build that supports command aliases and its [generated schema](#register-the-firmware-targets).
+When adopting a release with this feature, update the
+[configuration version declarations](#configuration-compatibility) accordingly.
+
+For example, append the following tables to the [two-firmware configuration](#register-the-firmware-targets).
+The flash commands target an STM32H723 board. Adapt the target and probe settings to your board.
+
+```toml
+[vars]
+probe-interface = "interface/cmsis-dap.cfg"
+
+[platforms.demo-board.vars]
+openocd-target = "target/stm32h7x.cfg"
+pyocd-target = "stm32h723xx"
+
+[commands.size]
+alias = "sz"
+description = "Show the selected image size"
+program = "arm-none-eabi-size"
+args = ["${elf}"]
+
+[commands.flash-openocd]
+alias = ["fo", "ocd"]
+description = "Program, verify and reset with OpenOCD"
+allow-selection-args = true
+program = "openocd"
+args = [
+    "-f", "${vars.probe-interface}",
+    "-c", "transport select swd",
+    "-f", "${platform.vars.openocd-target}",
+    "-c", "program [env PLFW_ELF] verify reset exit",
+]
+env.PLFW_ELF = "${elf}"
+
+[commands.flash-pyocd]
+alias = "fp"
+description = "Program with pyOCD"
+allow-selection-args = true
+program = "pyocd"
+args = [
+    "load", "--format", "elf", "--no-wait",
+    "--target", "${platform.vars.pyocd-target}", "${elf}",
+]
+```
+
+The OpenOCD example passes the path through an environment variable so the Tcl command stays
+constant even for paths with spaces. The pyOCD example explicitly selects ELF for Cargo binaries
+that lack a file extension. These tools control their own erase, verification and reset behavior.
+The pyOCD `load` example requests no separate post-write verification. Neither example changes
+[the built-in `flash` and `run` commands](usage.md#flash-and-monitor).
+
+| Field | Meaning |
+| --- | --- |
+| `program` | Required executable. A bare name uses `PATH`. Relative paths such as `./tools/pack` start at the project root. |
+| `alias` | Optional string or array of strings. Each alias is a single command name. |
+| `args` | Array of argument strings, empty by default. Each entry remains a single argument after expansion. |
+| `env` | Additional or replacement environment variables with string values. |
+| `working-dir` | Existing directory for the child. Defaults to the project root. Relative values start there, independently of `program`. |
+| `description` | Optional text for `plfw exec --list`. |
+| `allow-selection-args` | Defaults to `false`. Set to `true` to enable single-firmware overrides, profile options, `--select` and interactive picking. |
+
+`program`, each `args` entry, each `env` value and `working-dir` accept templates. Combine variables
+with literal text, for example `${project.root}/out/${firmware.id}-${profile}.bin`. polyfw expands
+each template once. Write `$${elf}` for the literal `${elf}`. Missing and unknown variables fail
+when preparing that command. Other commands remain usable. Expansion performs no shell quoting,
+environment lookup, expression evaluation or recursive substitution.
+
+| Variable | Value |
+| --- | --- |
+| `${project.root}` | Absolute project root |
+| `${firmware.id}`, `${firmware.package}` | Selected firmware ID and declared Cargo package |
+| `${firmware.bin}` | Binary name resolved by Cargo, including an inferred name |
+| `${platform.id}`, `${platform.chip}`, `${platform.target}` | Selected platform ID, chip and declared target, preserving values such as `host-tuple` |
+| `${profile}` | Effective profile name, defaulting to `dev` |
+| `${working-dir}` | Absolute Cargo working directory inherited by the firmware |
+| `${target-dir}` | Effective absolute Cargo output directory, before target and profile subdirectories |
+| `${elf}` | Absolute path to an existing image that passed the [shared image check](usage.md#flash-and-monitor) |
+| `${elf-path}` | Expected absolute image path, even when absent. Skips the image conflict check for this lookup. |
+| `${vars.KEY}` | String from `[vars]` |
+| `${platform.vars.KEY}`, `${firmware.vars.KEY}` | String from `[platforms.ID.vars]` or `[firmwares.ID.vars]` respectively |
+
+Use [local overrides](#local-overrides) to change a tool path, add variables in any of the three
+namespaces or define private commands. For example, this `polyfw.local.toml` keeps the shared
+OpenOCD arguments, replaces both aliases with `burn` and adds a private image conversion
+command. Omit `alias` to inherit all shared aliases or set `alias = []` to clear them.
+The primary name `flash-openocd` remains available in all three cases.
+
+```toml
+[commands.flash-openocd]
+alias = "burn"
+program = "/opt/openocd/bin/openocd"
+
+[commands.bin]
+program = "arm-none-eabi-objcopy"
+args = ["-O", "binary", "${elf}", "${elf}.bin"]
+```
+
+A command defined only in the local file must include `program`. The local schema allows partial
+commands because it cannot know which names already exist. polyfw checks the merged definitions.
 
 ## Configuration compatibility
 
