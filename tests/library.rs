@@ -210,6 +210,129 @@ args = ["${firmware.id}", "${profile}"]
 }
 
 #[test]
+fn command_plans_share_one_choice_and_check_inputs_as_steps_are_requested() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::write(
+        root.join("polyfw.toml"),
+        r#"
+config-version = "0.7.1"
+min-polyfw-version = "0.7.0"
+[config.vscode]
+enabled = false
+[platforms.board]
+chip = "chip"
+target = "host-tuple"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+[commands.setup]
+program = "setup"
+[commands.report]
+program = "report"
+args = ["${firmware.id}", "${profile}"]
+working-dir = "generated"
+[commands.run-tool]
+pre = "setup"
+program = "tool"
+post = ["report", "report"]
+[commands.all]
+alias = "everything"
+allow-selection-args = true
+steps = ["run-tool"]
+[commands.unused]
+program = "${unknown}"
+"#,
+    )
+    .unwrap();
+    let project = Project::open(root).unwrap();
+    let entry = project.command("everything").unwrap();
+    assert!(entry.is_composite);
+    assert_eq!(entry.name, "all");
+    assert!(!project.command("run-tool").unwrap().is_composite);
+    let mut calls = 0;
+    let mut picker = |_: polyfw::PickRequest<'_>| {
+        calls += 1;
+        Ok(Some("demo".to_owned()))
+    };
+    let mut saves = 0;
+    let mut saved = |_: &polyfw::SavedSelection| saves += 1;
+    let profile = "release".parse().unwrap();
+    let request = CommandRequest {
+        choice: FirmwareChoice::Save(None),
+        profile: Some(&profile),
+        ..CommandRequest::new("everything")
+    };
+    let error = project
+        .prepare_command(request, Options::default())
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidCommand);
+    assert!(error.to_string().contains("prepare_command_plan"));
+    assert!(!root.join(".polyfw-state").exists());
+    let mut plan = project
+        .prepare_command_plan(
+            request,
+            Options::default()
+                .with_picker(&mut picker)
+                .on_selection_saved(&mut saved),
+        )
+        .unwrap();
+    assert_eq!((calls, saves), (1, 1));
+    assert_eq!(plan.len(), 4);
+    assert_eq!(plan.next().unwrap().unwrap().name, "setup");
+    assert_eq!(plan.next().unwrap().unwrap().name, "run-tool");
+    project.clear_selection().unwrap();
+    fs::create_dir(root.join("generated")).unwrap();
+    let step = plan.next().unwrap().unwrap();
+    assert_eq!(step.name, "report");
+    assert_eq!(
+        step.command.get_args().collect::<Vec<_>>(),
+        ["demo", "release"]
+    );
+    fs::remove_dir(root.join("generated")).unwrap();
+    let error = plan.next().unwrap().unwrap_err();
+    assert!(error.to_string().contains("report"), "{error}");
+    assert_eq!(plan.len(), 0);
+    let error = project
+        .prepare_command_plan(CommandRequest::new("run-tool"), Options::default())
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::SelectionRequired);
+}
+
+#[test]
+fn planning_repeated_commands_counts_their_processes_without_materializing_them() {
+    use std::fmt::Write;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut source = String::from(
+        "config-version = '0.7.1'\nmin-polyfw-version = '0.7.0'\n\
+         [platforms.board]\nchip = 'chip'\ntarget = 'host-tuple'\n\
+         [firmwares.demo]\nplatform = 'board'\npackage = 'demo'\n\
+         [commands.c0]\nprogram = 'tool'\n",
+    );
+    for index in 0..usize::BITS {
+        writeln!(
+            source,
+            "[commands.c{}]\nsteps = ['c{index}', 'c{index}']",
+            index + 1
+        )
+        .unwrap();
+    }
+    fs::write(root.join("polyfw.toml"), source).unwrap();
+    let project = Project::open(root).unwrap();
+    let prepare =
+        |name: &str| project.prepare_command_plan(CommandRequest::new(name), Options::default());
+    let mut plan = prepare("c30").unwrap();
+    assert_eq!(plan.len(), 1 << 30);
+    assert_eq!(plan.next().unwrap().unwrap().name, "c0");
+    assert_eq!(plan.len(), (1 << 30) - 1);
+    let error = prepare(&format!("c{}", usize::BITS)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidCommand);
+    assert!(error.to_string().contains("too many steps"));
+}
+
+#[test]
 fn command_artifact_scope_distinguishes_expected_paths_from_checked_images() {
     if !in_isolated_cargo_environment(
         "command_artifact_scope_distinguishes_expected_paths_from_checked_images",

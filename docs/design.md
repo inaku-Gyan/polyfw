@@ -229,24 +229,32 @@ the whole managed launch file; its entries have no build task and share the ELF 
 ## Command preparation
 
 `Project::commands` lists each configured command once, with its aliases in declaration order.
-`Project::prepare_command` accepts an exact primary name or alias. Configuration validation
+`Project::command` resolves an exact primary name or alias. Configuration validation
 ensures each spelling identifies one project command. The CLI reserves built-in names and
 aliases for direct calls. An unknown top-level name goes through the same argument parser
 as `exec NAME`, preserving global options and literal arguments after `--`. Only a validated
 project command can execute through this path. See [Usage](usage.md#run-a-project-command)
 for name conflicts and help.
 
-`Project::prepare_command` and
-`Project::prepare_inline_command` return a `std::process::Command` that the caller can inspect,
-extend with literal arguments or launch. Preparing a named command with a save request commits
-the selection before the caller launches the process. `CommandRequest::dry_run` simulates that
-choice and validates any managed image path without writing files or notifying the save observer.
+Configuration loading checks the [command references](configuration.md#chain-project-commands)
+with a depth-first traversal. An edge back to an active command identifies the cycle.
+`Project::prepare_command_plan` visits only commands reachable from the entry point. It counts
+processes from the leaves up, counting repeated references each time, and parses each distinct
+program's templates once. The most demanding variable across the plan determines the
+[resolution scope](usage.md#run-a-project-command).
 
-The library parses the templates in every executable field of the requested command before
-choosing a firmware. The most demanding variable determines the [resolution scope](usage.md#run-a-project-command).
-Each invocation chooses at most once. Configured and inline commands share expansion, including
-the existing artifact resolver and conflict check. Literal arguments appended by the CLI
-never enter the parser. Only the CLI launches the requested process.
+The entry command controls firmware selection. All steps use one choice and the same resolved
+paths. A requested save commits once before execution. `CommandRequest::dry_run` simulates
+that choice and validates any managed image path without writing files or notifying the
+save observer. Template expansion and image conflict checks precede the first process.
+
+`CommandPlan` is an exact-size iterator. It expands nested calls on demand and checks the
+working directory and required image when yielding each `CommandStep`. This lets a previous
+process create or remove inputs. The CLI requests one process at a time, appends any literal
+arguments to the entry program and stops at the first failure. Only the caller launches
+processes. `Project::prepare_command` returns a single `std::process::Command` and rejects
+multi-process plans before selecting a firmware. `Project::prepare_inline_command` uses the
+same template expansion and strict input checks for a single program.
 
 ## Hardware subprocesses
 
