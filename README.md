@@ -121,8 +121,10 @@ plfw --version
 </details>
 
 Firmware operations need Cargo and rustup, plus the toolchain, targets, rustfmt and Clippy
-required by the consuming project. Flashing and monitoring also need
+required by the consuming project. Built-in hardware commands need
 [probe-rs](https://probe.rs/docs/getting-started/installation/) on `PATH`.
+You can [override hardware commands](docs/configuration.md#override-hardware-commands)
+to use tools such as OpenOCD or pyOCD.
 
 ## Use as a Rust dependency
 

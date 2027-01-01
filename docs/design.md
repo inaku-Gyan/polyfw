@@ -230,11 +230,23 @@ the whole managed launch file; its entries have no build task and share the ELF 
 
 `Project::commands` lists each configured command once, with its aliases in declaration order.
 `Project::command` resolves an exact primary name or alias. Configuration validation
-ensures each spelling identifies one project command. The CLI reserves built-in names and
-aliases for direct calls. An unknown top-level name goes through the same argument parser
-as `exec NAME`, preserving global options and literal arguments after `--`. Only a validated
-project command can execute through this path. See [Usage](usage.md#run-a-project-command)
-for name conflicts and help.
+ensures each spelling identifies one project command. An unknown top-level name goes through
+the same argument parser as `exec NAME`, preserving global options and literal arguments after
+`--`. See [Usage](usage.md#run-a-project-command) for name conflicts and help.
+
+Built-in names and aliases take priority unless the project explicitly
+[overrides a hardware command](configuration.md#override-hardware-commands).
+The CLI parses eligible invocations both as built-ins and as named project commands. Either
+grammar can supply the global options for project discovery. The active mapping in
+`Project::command_overrides` selects which result or argument error to use before any
+selection or hardware work. Help, version and `--builtin` skip the alternative parse.
+The CLI alone applies these mappings. Library calls and command references retain their
+usual meaning.
+
+For an override, the CLI passes the active mappings to each child in `_PLFW_OVERRIDE_CHAIN`.
+Each entry identifies a canonical root, built-in name and project command. Re-entering
+an active mapping fails before selection. Sibling steps inherit the same parent chain.
+This catches accidental recursion through wrappers that preserve their environment.
 
 Configuration loading checks the [command references](configuration.md#chain-project-commands)
 with a depth-first traversal. An edge back to an active command identifies the cycle.
@@ -258,7 +270,7 @@ same template expansion and strict input checks for a single program.
 
 ## Hardware subprocesses
 
-Hardware actions validate their selection and required existing ELF before starting probe-rs.
+Built-in hardware actions validate their selection and required existing ELF before starting probe-rs.
 They do not build or determine source/image freshness. Arguments are explicit and the child's
 terminal input/output are inherited.
 

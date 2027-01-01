@@ -543,8 +543,8 @@ before [local overrides](#local-overrides) are applied.
 
 The target controls selection arguments and image checks. Use `allow-selection-args = true`
 to accept a firmware and profile, and use `${elf}` in the step that needs an existing image.
-See [Usage](usage.md#flash-and-monitor) for aliases, arguments and how to call the built-in
-command from a wrapper.
+See [Usage](usage.md#use-a-hardware-command-override) for aliases, arguments and how to
+call the built-in command from a wrapper.
 
 ## Configuration compatibility
 

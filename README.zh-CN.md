@@ -112,7 +112,7 @@ plfw --version
 
 </details>
 
-固件操作需要 Cargo、rustup，以及固件项目要求的工具链、编译目标、rustfmt 和 Clippy。烧录和查看日志还需要在 `PATH` 中提供 [probe-rs](https://probe.rs/docs/getting-started/installation/)。
+固件操作需要 Cargo、rustup，以及固件项目要求的工具链、编译目标、rustfmt 和 Clippy。内置硬件命令需要在 `PATH` 中提供 [probe-rs](https://probe.rs/docs/getting-started/installation/)。也可以[覆盖硬件命令](docs/configuration.md#override-hardware-commands)，使用 OpenOCD 或 pyOCD 等工具。
 
 ## 作为 Rust 依赖使用
 

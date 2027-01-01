@@ -8,7 +8,8 @@ The commands below use its `led-demo` and `buzzer-demo` firmware targets, which 
 ## Command overview
 
 Run `plfw help COMMAND` for a built-in command's arguments and examples.
-Use `plfw exec --list` to discover [project commands and aliases](#run-a-project-command).
+Use `plfw exec --list` to discover [project commands and aliases](#run-a-project-command)
+and check for [hardware command overrides](#use-a-hardware-command-override).
 
 | Command | Purpose | Aliases |
 | --- | --- | --- |
@@ -198,9 +199,9 @@ Opening a project validates the whole `polyfw.toml`. Cargo validation follows th
 | Single-firmware `clean` | Registrations with the selected `package` value, to report which share output directories |
 | `lock` | The selected firmwares' Cargo contexts, or the explicit `--working-dir` |
 | `info` overview and `--all-firmwares` | All registered firmwares |
-| `run`, `flash`, `attach`, and any selection save that generates a debug configuration | All registered firmwares, to check for [shared image paths](#flash-and-monitor) |
-| Standalone `select` with editor generation disabled, `select --clear`, and `reset` without a managed editor save | Configuration only |
-| `exec` | [Depends on the variables used](#run-a-project-command) and whether saving requires editor generation |
+| Built-in `run`, `flash`, `attach`, and any selection save that generates a debug configuration | All registered firmwares, to check for [shared image paths](#flash-and-monitor) |
+| Standalone `select` with editor generation disabled, `select --clear`, and built-in `reset` without a managed editor save | Configuration only |
+| `exec` and hardware command overrides | [Depends on the variables used](#run-a-project-command) and whether saving requires editor generation |
 
 Cargo may load other members of the selected workspace. Checks and firmware details also follow
 the [configured local dependency scope](configuration.md#select-local-dependencies-for-checks).
@@ -340,11 +341,11 @@ Each command has one row, with aliases in declaration order. The table hides the
 description column when it would be empty. If no commands are configured, the CLI shows where
 to define them and exits successfully.
 
-Built-in names and aliases always take priority, even when their arguments are invalid.
-An asterisk (`*`) marks each project name or alias that overlaps a built-in. For example,
+Built-in names and aliases take priority by default, even when their arguments are invalid.
+An asterisk (`*`) marks a spelling that would run a different command if called directly. For example,
 if a project defines `flash` with aliases `f` and `burn`, the table shows `flash*` and
 `f*, burn`. Use `plfw burn`, `plfw exec flash` or `plfw x f` for the project's command.
-`plfw f` runs the built-in flash command.
+`plfw f` runs the built-in flash command unless the project [overrides it](#use-a-hardware-command-override).
 
 Names must match exactly. An unknown name never launches a suggested command or a program
 from `PATH`. A direct call with an unknown name exits with status 2. Explicit `exec` or `x`
@@ -392,8 +393,9 @@ failing child's exit code. A successful selection save remains in effect.
 
 ## Flash and monitor
 
-Install [probe-rs](https://probe.rs/docs/getting-started/installation/) on `PATH`, configure host
-probe access, then connect the board:
+The built-in hardware commands use [probe-rs](https://probe.rs/docs/getting-started/installation/).
+Projects can [override individual commands](#use-a-hardware-command-override). For the built-in
+workflow, put probe-rs on `PATH`, configure host probe access and connect the board.
 
 ```sh
 plfw probes
@@ -444,6 +446,38 @@ operating project root, so project-relative probe-rs settings resolve there.
 The integration targets the probe-rs 0.32.0 CLI contract. Automated tests check command
 construction and subprocess behavior; they do not establish physical flashing or RTT behavior.
 Hardware sessions for this standalone tool remain unverified.
+
+### Use a hardware command override
+
+Review `plfw x --list` before using hardware commands in a new project. An
+[explicit mapping](configuration.md#override-hardware-commands) runs a project command
+whenever you invoke the mapped name or one of its built-in aliases. Only run commands
+from trusted projects.
+
+With `flash` mapped to `flash-openocd` and the release image built, these two commands
+print the same preview on stdout.
+
+```sh
+plfw flash led-demo -r --dry-run
+plfw x flash-openocd led-demo -r --dry-run
+```
+
+`plfw f`, `plfw download` and `plfw d` follow the same mapping. The CLI reports the active
+mapping on stderr. The [project command rules](#run-a-project-command) govern arguments,
+selection, image checks, steps and exit status. Built-in options such as `--speed` and
+`--probe` cause an error. A failure never retries the action with probe-rs. Overriding
+`flash` leaves `run`, `attach`, `reset` and VS Code debugging unchanged.
+
+Use `plfw --builtin flash` or `plfw flash --builtin` to invoke the original command once.
+The flag works with `flash`, `attach`, `run`, `reset` and their aliases. It still loads and
+validates the project, including local settings unless you also pass `--no-local`.
+`plfw flash --help` and `plfw help flash` always describe the built-in command.
+
+When wrapping an existing action, include `--builtin` in the child invocation. For example,
+a project command with `program = "plfw"` can use
+`args = ["--builtin", "flash", "${firmware.id}", "--profile", "${profile}"]`.
+If a child calls back into the same override in the same project, the CLI stops with a
+recursion error. Preserve the inherited environment in wrapper scripts for this check.
 
 ## Debug with VS Code
 

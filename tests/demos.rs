@@ -253,6 +253,8 @@ fn minimal_command_chain_builds_the_missing_elf_before_the_probe_step() {
     example.append_source(
         "polyfw.toml",
         r#"
+[config.command-overrides]
+flash = "deploy"
 [commands.build-fw]
 program = "plfw"
 args = ["build", "${firmware.id}", "--profile", "${profile}"]
@@ -292,6 +294,9 @@ post = "load"
         .unwrap();
     failed(run(&["load", "blinky", "-r", "--dry-run"]), "ELF not found");
     let preview = succeeded(run(&["dp", "blinky", "-r", "--select", "--dry-run"]));
+    let overridden = succeeded(run(&["flash", "blinky", "-r", "--select", "--dry-run"]));
+    assert_eq!(overridden.stdout, preview.stdout);
+    assert!(overridden.stderr.starts_with(b"flash -> deploy\n"));
     let stdout = String::from_utf8_lossy(&preview.stdout);
     assert!(stdout.contains("[1/2] build-fw") && stdout.contains("[2/2] load"));
     assert!(stdout.contains(path), "{stdout}");
@@ -305,13 +310,35 @@ post = "load"
     failed(run(&["without-build", "blinky", "-r"]), "ELF not found");
     assert!(!log.exists());
 
-    succeeded(run(&["dp", "blinky", "-r"]));
+    succeeded(run(&["d", "blinky", "-r"]));
     assert_arm_artifact(&example.json(&["info", "--json"]), "blinky", "release");
     let invocation = fs::read_to_string(&log).unwrap();
     assert_eq!(
         invocation.split_terminator('\0').collect::<Vec<_>>(),
         [example.root.to_str().unwrap(), "download", path]
     );
+    for action in ["download", "run"] {
+        fs::remove_file(&log).unwrap();
+        let mut args = vec![action, "blinky", "-r", "--speed", "4000"];
+        if action == "download" {
+            args.push("--builtin");
+        }
+        succeeded(run(&args));
+        let invocation = fs::read_to_string(&log).unwrap();
+        let fields = invocation.split_terminator('\0').collect::<Vec<_>>();
+        assert_eq!(
+            &fields[1..8],
+            &[
+                action,
+                "--chip",
+                "STM32F401RETx",
+                "--speed",
+                "4000",
+                path,
+                "--verify"
+            ]
+        );
+    }
     assert!(
         succeeded(run(&["dp", "blinky", "-r", "--dry-run"]))
             .stderr

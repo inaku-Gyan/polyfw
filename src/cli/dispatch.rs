@@ -8,19 +8,22 @@ use polyfw::{
 };
 
 use crate::Result;
-use crate::args::{FirmwareArgs, InfoJsonVersion, Task};
+use crate::args::{FirmwareArgs, InfoJsonVersion, Invocation, Task};
 use crate::probe::{self, Action};
 use crate::ui::Ui;
 
 const ACTION_PICKER_HINT: &str = "pass a firmware name or run plfw select in a terminal";
 
-pub(crate) fn run(task: Task, root: Option<&Path>, no_local: bool, ui: &Ui) -> Result<ExitCode> {
+pub(crate) fn run(invocation: Invocation, ui: &Ui) -> Result<ExitCode> {
+    let cli = invocation.options();
+    let root = cli.project_root.as_deref();
+    let task = cli.command.as_ref().expect("a command was requested");
     if let Task::Schema { output, local } = task {
-        match (output, local) {
+        match (output, *local) {
             (Some(path), true) => polyfw::write_local_configuration_schema(path)?,
             (Some(path), false) => polyfw::write_configuration_schema(path)?,
             (None, _) => {
-                let schema = if local {
+                let schema = if *local {
                     polyfw::local_configuration_schema()?
                 } else {
                     polyfw::configuration_schema()?
@@ -51,7 +54,7 @@ pub(crate) fn run(task: Task, root: Option<&Path>, no_local: bool, ui: &Ui) -> R
         ui.initialized(&report);
         return Ok(ExitCode::SUCCESS);
     }
-    let local = if no_local {
+    let local = if cli.no_local {
         LocalConfig::Ignore
     } else {
         LocalConfig::Load
@@ -59,17 +62,37 @@ pub(crate) fn run(task: Task, root: Option<&Path>, no_local: bool, ui: &Ui) -> R
     let project = match root {
         Some(root) => Project::open_with(directory.join(root), local)?,
         None => match Project::discover_with(directory, local) {
-            Err(error)
-                if error.kind() == ErrorKind::ProjectRoot
-                    && let Task::Exec(args) = &task
-                    && let Some(unknown) = &args.direct =>
-            {
-                unknown.exit()
+            Err(error) if error.kind() == ErrorKind::ProjectRoot => {
+                if let Err(parse_error) = &invocation.standard {
+                    parse_error.exit();
+                }
+                if let Task::Exec(args) = task
+                    && let Some(unknown) = &args.direct
+                {
+                    unknown.exit();
+                }
+                return Err(error.into());
             }
             result => result?,
         },
     };
-    run_project(&project, task, ui)
+    if let Some((name, alternative)) = invocation.hardware
+        && let Some((builtin, target)) = project.command_overrides().find(|(key, _)| *key == name)
+    {
+        ui.command_override(builtin, target);
+        let cli = alternative.unwrap_or_else(|error| {
+            eprintln!("Use plfw --builtin {builtin} for the built-in arguments.");
+            error.exit()
+        });
+        let Some(Task::Exec(mut args)) = cli.command else {
+            unreachable!("hardware alternative is parsed through exec")
+        };
+        args.name = Some(target.to_owned());
+        args.overridden = Some(builtin);
+        return run_project(&project, Task::Exec(args), ui);
+    }
+    let cli = invocation.standard.unwrap_or_else(|error| error.exit());
+    run_project(&project, cli.command.expect("a command was requested"), ui)
 }
 
 fn run_project(project: &Project, task: Task, ui: &Ui) -> Result<ExitCode> {

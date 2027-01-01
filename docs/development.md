@@ -192,6 +192,9 @@ run successfully. In separate copies, a failing integration test and a failing d
 
 The minimal demo's `verify` test checks a passing unit test in the firmware binary. Disabling the
 binary's test target in the copy exercises the check flow for a hardware-only package.
+On Unix, the command sequence test maps `flash` to a build and download, invokes it through
+`d` and checks the resulting ELF with a fake probe-rs. It also exercises `--builtin` and
+the independent `run` command.
 
 The `demos/embassy` test checks Cargo metadata for an enabled library test target, the MCU
 binary's `test = false` setting, and the absence of a package build script. It runs the library's

@@ -8,6 +8,8 @@ use crate::args::{Cli, ExecArgs};
 use crate::dispatch::choice;
 use crate::ui::Ui;
 
+const OVERRIDE_CHAIN: &str = "_PLFW_OVERRIDE_CHAIN";
+
 pub(crate) fn run(
     project: &Project,
     args: ExecArgs,
@@ -17,7 +19,15 @@ pub(crate) fn run(
     if args.list {
         let commands = project.commands().collect::<Vec<_>>();
         let cli = builtins();
-        ui.print_commands(&commands, |name| cli.find_subcommand(name).is_some());
+        let overrides = project.command_overrides().collect::<Vec<_>>();
+        ui.print_commands(
+            &commands,
+            |name, primary| {
+                cli.find_subcommand(name)
+                    .is_some_and(|cmd| !overrides.contains(&(cmd.get_name(), primary)))
+            },
+            &overrides,
+        );
         return Ok(ExitCode::SUCCESS);
     }
     let Some(name) = args.name.as_deref() else {
@@ -57,6 +67,10 @@ pub(crate) fn run(
         return Err(format!("composite command {name:?} cannot accept arguments after --").into());
     }
 
+    let chain = args
+        .overridden
+        .map(|builtin| override_chain(project, builtin, entry.name))
+        .transpose()?;
     let profile = args.profile.explicit();
     let request = CommandRequest {
         name: entry.name,
@@ -72,6 +86,9 @@ pub(crate) fn run(
     let total = plan.len();
     for (index, step) in plan.enumerate() {
         let mut step = step?;
+        if let Some(chain) = &chain {
+            step.command.env(OVERRIDE_CHAIN, chain);
+        }
         if step.name == entry.name {
             step.command.args(&args.trailing);
         }
@@ -98,6 +115,22 @@ pub(crate) fn run(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+// Pass the chain only to children of this invocation. Sibling steps can each
+// run the same override. Escape newlines and non-UTF-8 bytes in canonical roots.
+fn override_chain(project: &Project, builtin: &str, target: &str) -> Result<String> {
+    let root = project.root().as_os_str().as_encoded_bytes().escape_ascii();
+    let key = format!("{builtin}={target}@{root}");
+    let mut chain = std::env::var(OVERRIDE_CHAIN).unwrap_or_default();
+    if chain.lines().any(|item| item == key) {
+        return Err(format!(
+            "recursive override of {builtin:?} by {target:?}. Use plfw --builtin {builtin} to call the built-in command"
+        ).into());
+    }
+    chain.push_str(&key);
+    chain.push('\n');
+    Ok(chain)
 }
 
 fn launch(command: &mut Command) -> Result<ExitStatus> {

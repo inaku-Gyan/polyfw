@@ -167,7 +167,8 @@ impl Ui {
     pub(crate) fn print_commands(
         &self,
         commands: &[CommandSummary<'_>],
-        is_builtin: impl Fn(&str) -> bool,
+        conflicts: impl Fn(&str, &str) -> bool,
+        overrides: &[(&str, &str)],
     ) {
         self.section("commands", Some(commands.len()), false);
         if commands.is_empty() {
@@ -190,8 +191,8 @@ impl Ui {
         }
 
         let mut has_conflicts = false;
-        let mut label = |name: &str| {
-            if is_builtin(name) {
+        let mut label = |name: &str, primary: &str| {
+            if conflicts(name, primary) {
                 has_conflicts = true;
                 format!("{name}*")
             } else {
@@ -199,12 +200,14 @@ impl Ui {
             }
         };
         let rows = commands.iter().map(|command| {
-            let mut row = vec![Cell::new(style(label(command.name)).yellow().bold())];
+            let mut row = vec![Cell::new(
+                style(label(command.name, command.name)).yellow().bold(),
+            )];
             if !command.aliases.is_empty() {
                 let aliases = command
                     .aliases
                     .iter()
-                    .map(|alias| label(alias))
+                    .map(|alias| label(alias, command.name))
                     .collect::<Vec<_>>();
                 row.push(Cell::new(aliases.join(", ")).add_attribute(Attribute::Dim));
             } else if show_aliases {
@@ -220,6 +223,32 @@ impl Ui {
             println!();
             self.print_note("* Use plfw x <name> to avoid conflicts with built-in commands.");
         }
+        if !overrides.is_empty() {
+            self.section("overrides", Some(overrides.len()), true);
+            let rows = overrides.iter().map(|&(builtin, target)| {
+                [
+                    Cell::new(builtin),
+                    Cell::new(self.arrow()),
+                    Cell::new(target).add_attribute(Attribute::Bold),
+                ]
+            });
+            self.print_table(&[], rows);
+            println!();
+            self.print_note("Use plfw --builtin <name> to bypass an override.");
+        }
+    }
+
+    fn arrow(&self) -> &'static str {
+        if self.unicode { "→" } else { "->" }
+    }
+
+    pub(crate) fn command_override(&self, builtin: &str, target: &str) {
+        eprintln!(
+            "{} {} {}",
+            style(builtin).cyan().bold(),
+            self.arrow(),
+            style(target).yellow().bold()
+        );
     }
 
     pub(crate) fn print_info(&self, report: &ProjectInfo, show_saved_selection: bool) {
@@ -615,9 +644,12 @@ fn render_table(
         }));
     }
     table.add_rows(rows);
-    for (header, column) in headers.iter().zip(table.column_iter_mut()) {
+    for (index, column) in table.column_iter_mut().enumerate() {
         column.set_padding((0, 2));
-        if header.ends_with(" ELF") {
+        if headers
+            .get(index)
+            .is_some_and(|header| header.ends_with(" ELF"))
+        {
             column.set_cell_alignment(CellAlignment::Center);
         }
     }

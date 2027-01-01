@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use clap::builder::styling::{AnsiColor, Styles};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{
     Args, ColorChoice, Command, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum,
 };
@@ -24,7 +25,8 @@ use polyfw::Profile;
     after_long_help = "Project commands:
   plfw <COMMAND> [OPTIONS]    Run a configured command or alias
   plfw exec --list            List configured commands and aliases
-  Built-in names and aliases take priority. Use plfw exec <COMMAND> for conflicts.
+  Built-in names and aliases take priority unless config.command-overrides redirects them.
+  Use plfw exec <COMMAND> for a project command or plfw --builtin flash for built-in flashing.
 
 Project and selection:
   Find polyfw.toml in the current directory or an ancestor, or pass --project-root DIR.
@@ -76,6 +78,10 @@ pub(crate) struct Cli {
     #[arg(long, global = true)]
     pub(crate) no_local: bool,
 
+    /// Bypass the project override for flash, attach, run or reset.
+    #[arg(long)]
+    builtin: bool,
+
     /// Choose automatic colors, always-on colors or plain output.
     #[arg(
         long,
@@ -90,8 +96,35 @@ pub(crate) struct Cli {
     pub(crate) command: Option<Task>,
 }
 
+/// Hardware commands and project commands have different argument grammars.
+/// Keep both results until the selected project tells us which one applies.
+pub(crate) struct Invocation {
+    pub(crate) standard: Result<Cli, clap::Error>,
+    pub(crate) hardware: Option<(String, Result<Cli, clap::Error>)>,
+}
+
+impl Invocation {
+    pub(crate) fn options(&self) -> &Cli {
+        match (&self.standard, &self.hardware) {
+            (Ok(cli), _) | (_, Some((_, Ok(cli)))) => cli,
+            (Err(error), _) => error.exit(),
+        }
+    }
+}
+
+fn unknown_argument(error: &clap::Error) -> Option<&str> {
+    match error.get(ContextKind::InvalidArg)? {
+        ContextValue::String(arg) if error.kind() == ErrorKind::UnknownArgument => Some(arg),
+        _ => None,
+    }
+}
+
+fn is_hardware(name: &str) -> bool {
+    matches!(name, "flash" | "attach" | "run" | "reset")
+}
+
 impl Cli {
-    pub(crate) fn parse_with_color() -> (Self, Command) {
+    pub(crate) fn parse_with_color() -> (Invocation, Command) {
         let args: Vec<_> = std::env::args_os().collect();
         // Clap exits on help before returning matches, so its color policy must be set first.
         let color = args
@@ -114,33 +147,92 @@ impl Cli {
         } else {
             ColorChoice::Never
         });
-        let cli = Self::parse_args(&mut command, args).unwrap_or_else(|error| error.exit());
-        (cli, command)
+        let invocation = Self::parse_args(&mut command, args);
+        (invocation, command)
     }
 
-    fn parse_args(command: &mut Command, mut args: Vec<OsString>) -> Result<Self, clap::Error> {
-        let error = match command.try_get_matches_from_mut(&args) {
-            Ok(matches) => return Self::from_arg_matches(&matches),
-            Err(error) if error.kind() == clap::error::ErrorKind::InvalidSubcommand => error,
-            Err(error) => return Err(error),
-        };
-        // Ask clap where the unknown top-level name starts, even if a global option
-        // has the same value. External subcommands capture every following argument.
-        let Some(index) = Self::external_command_index(&args) else {
-            return Err(error);
-        };
-        args.insert(index, "exec".into());
+    fn parse_known(command: &mut Command, args: &[OsString]) -> Result<Self, clap::Error> {
         let matches = command.try_get_matches_from_mut(args)?;
-        let mut cli = Self::from_arg_matches(&matches)?;
-        let Some(Task::Exec(exec)) = &mut cli.command else {
-            return Err(error);
-        };
-        exec.direct = Some(error);
+        let cli = Self::from_arg_matches(&matches)?;
+        if cli.builtin && !matches.subcommand_name().is_some_and(is_hardware) {
+            return Err(command.error(
+                ErrorKind::ArgumentConflict,
+                "--builtin requires flash, attach, run or reset",
+            ));
+        }
         Ok(cli)
     }
 
-    fn external_command_index(args: &[OsString]) -> Option<usize> {
-        let matches = Self::command()
+    fn parse_args(command: &mut Command, mut args: Vec<OsString>) -> Invocation {
+        let mut invocation = Invocation {
+            standard: Self::parse_known(command, &args),
+            hardware: None,
+        };
+        // Non-hardware calls, explicit built-ins and project-free help are final.
+        let try_exec = match &invocation.standard {
+            Ok(cli) => matches!(&cli.command,
+                Some(Task::Flash { target, .. } | Task::Run { target, .. }
+                    | Task::Attach { target, .. } | Task::Reset(target))
+                    if !cli.builtin && !target.builtin),
+            Err(error) => error.use_stderr(),
+        };
+        if !try_exec {
+            return invocation;
+        }
+        let Some(index) = Self::command_index(command, &args) else {
+            return invocation;
+        };
+        let hardware = match command.find_subcommand(&args[index]) {
+            Some(cmd) if is_hardware(cmd.get_name()) => Some(cmd.get_name().to_owned()),
+            None if invocation
+                .standard
+                .as_ref()
+                .is_err_and(|error| error.kind() == ErrorKind::InvalidSubcommand) =>
+            {
+                None
+            }
+            _ => return invocation,
+        };
+        args.insert(index, "exec".into());
+        let mut alternative = Self::parse_known(command, &args);
+        if let Some(name) = hardware {
+            // Mixed flags can fail both grammars before we have a project.
+            if let (Err(native), Err(project)) = (&invocation.standard, &alternative)
+                && let Some(first) = unknown_argument(native)
+                && let Some(second) = unknown_argument(project)
+                && first != second
+                && second != "--builtin"
+            {
+                invocation.standard = Err(command.error(ErrorKind::ArgumentConflict, format!(
+                    "built-in {name} does not accept '{first}' and project commands do not accept \
+                     '{second}'. Use plfw x --list to check for overrides."
+                )));
+            } else {
+                invocation.hardware = Some((name, alternative));
+            }
+        } else {
+            if let Ok(Self {
+                command: Some(Task::Exec(exec)),
+                ..
+            }) = &mut alternative
+            {
+                exec.direct = invocation.standard.err();
+            }
+            invocation.standard = alternative;
+        }
+        invocation
+    }
+
+    // Let clap consume global options, including values that look like commands.
+    // Capture everything from the first subcommand as raw OS arguments.
+    fn command_index(command: &Command, args: &[OsString]) -> Option<usize> {
+        let matches = Command::new("plfw")
+            .args(
+                command
+                    .get_arguments()
+                    .filter(|arg| arg.is_global_set())
+                    .cloned(),
+            )
             .allow_external_subcommands(true)
             .try_get_matches_from(args)
             .ok()?;
@@ -183,6 +275,14 @@ pub(crate) struct FirmwareArgs {
 
 #[derive(Debug, Default, Args)]
 pub(crate) struct ProbeArgs {
+    /// Bypass the project override and use the built-in command shown here.
+    ///
+    /// A project can redirect this command and its aliases to a project command
+    /// with exec arguments. See plfw x --list for active overrides. Other local
+    /// settings still apply with --builtin.
+    #[arg(long, verbatim_doc_comment)]
+    pub(crate) builtin: bool,
+
     /// Firmware ID; otherwise use the saved firmware or pick one if no firmware is saved.
     pub(crate) firmware: Option<String>,
     /// Save FIRMWARE before acting, or always open the picker and save its choice.
@@ -237,6 +337,10 @@ pub(crate) struct ExecArgs {
     // For direct calls, retain clap's original diagnostic for use outside a project.
     #[arg(skip)]
     pub(crate) direct: Option<clap::Error>,
+
+    /// Canonical built-in name when dispatched via config.command-overrides.
+    #[arg(skip)]
+    pub(crate) overridden: Option<&'static str>,
 
     /// List configured commands, aliases and descriptions without resolving a firmware.
     #[arg(long, conflicts_with_all = ["name", "selection_args", "trailing", "dry_run"])]
@@ -596,8 +700,8 @@ pub(crate) enum Task {
     /// Use ${elf} for an existing, checked image or ${elf-path} for its expected path.
     /// Neither form builds. Quote templates to protect them from your calling shell.
     ///
-    /// Use plfw NAME for any project name or alias that is not a built-in command or alias.
-    /// For names and aliases marked * by --list, use plfw x NAME or plfw exec NAME.
+    /// Use plfw NAME for direct calls. For names and aliases marked * by --list,
+    /// use plfw x NAME or plfw exec NAME. The list also shows hardware overrides.
     ///
     /// Run pre, then the program or steps, then post. Each reference runs in full.
     /// The first failure stops the sequence and skips remaining steps, including post.
@@ -739,7 +843,7 @@ mod tests {
     fn direct_names_use_exec_parsing_without_changing_builtin_errors() {
         let parse = |args: &[&str]| {
             let args = args.iter().map(OsString::from).collect();
-            Cli::parse_args(&mut Cli::command(), args)
+            Cli::parse_args(&mut Cli::command(), args).standard
         };
         let cli = parse(&[
             "plfw",
