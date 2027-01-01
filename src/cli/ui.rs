@@ -3,14 +3,14 @@ use std::io::{self, IsTerminal};
 use std::time::Duration;
 
 use clap::ColorChoice;
-use comfy_table::{CellAlignment, ContentArrangement, Table, presets};
+use comfy_table::{Attribute, Cell, CellAlignment, ContentArrangement, Row, Table, presets};
 use dialoguer::FuzzySelect;
 use dialoguer::console::{self, Term, style, truncate_str};
 use dialoguer::theme::ColorfulTheme;
 
 use polyfw::{
-    FirmwareInfo, InitReport, PickRequest, Profile, ProgressEvent, ProjectInfo, StageKind,
-    StageTarget,
+    CommandSummary, FirmwareInfo, InitReport, PickRequest, Profile, ProgressEvent, ProjectInfo,
+    StageKind, StageTarget,
 };
 
 pub(crate) struct Ui {
@@ -129,6 +129,64 @@ impl Ui {
             None => "",
         };
         format!("{} {}: {}", action, target, packages.join(", "))
+    }
+
+    pub(crate) fn print_commands(
+        &self,
+        commands: &[CommandSummary<'_>],
+        is_builtin: impl Fn(&str) -> bool,
+    ) {
+        self.section("commands", Some(commands.len()), false);
+        if commands.is_empty() {
+            self.print_note("No project commands configured.");
+            println!();
+            self.print_note("Define [commands.NAME] in polyfw.toml or polyfw.local.toml.");
+            return;
+        }
+
+        let show_aliases = commands.iter().any(|cmd| !cmd.aliases.is_empty());
+        let show_descriptions = commands
+            .iter()
+            .any(|cmd| !cmd.description.unwrap_or_default().trim().is_empty());
+        let mut headers = vec!["name"];
+        if show_aliases {
+            headers.push("aliases");
+        }
+        if show_descriptions {
+            headers.push("description");
+        }
+
+        let mut has_conflicts = false;
+        let mut label = |name: &str| {
+            if is_builtin(name) {
+                has_conflicts = true;
+                format!("{name}*")
+            } else {
+                name.to_owned()
+            }
+        };
+        let rows = commands.iter().map(|command| {
+            let mut row = vec![Cell::new(style(label(command.name)).yellow().bold())];
+            if !command.aliases.is_empty() {
+                let aliases = command
+                    .aliases
+                    .iter()
+                    .map(|alias| label(alias))
+                    .collect::<Vec<_>>();
+                row.push(Cell::new(aliases.join(", ")).add_attribute(Attribute::Dim));
+            } else if show_aliases {
+                row.push(Cell::new(""));
+            }
+            if show_descriptions {
+                row.push(Cell::new(command.description.unwrap_or_default()));
+            }
+            row
+        });
+        self.print_table(&headers, rows);
+        if has_conflicts {
+            println!();
+            self.print_note("* Use plfw x <name> to avoid conflicts with built-in commands.");
+        }
     }
 
     pub(crate) fn print_info(&self, report: &ProjectInfo, show_saved_selection: bool) {
@@ -481,7 +539,11 @@ impl Ui {
         eprintln!("  {} {}", style("$").yellow().bold(), style(command).cyan());
     }
 
-    fn print_table(&self, headers: &[&str], rows: &[Vec<String>]) {
+    fn print_note(&self, text: &str) {
+        self.print_table(&[], [[text]]);
+    }
+
+    fn print_table(&self, headers: &[&str], rows: impl IntoIterator<Item = impl Into<Row>>) {
         for line in render_table(headers, rows, self.width).lines() {
             println!("  {line}");
         }
@@ -496,18 +558,30 @@ fn artifact_status(exists: bool) -> String {
     }
 }
 
-fn render_table(headers: &[&str], rows: &[Vec<String>], width: usize) -> String {
+fn render_table(
+    headers: &[&str],
+    rows: impl IntoIterator<Item = impl Into<Row>>,
+    width: usize,
+) -> String {
     let mut table = Table::new();
     table
         .load_style(presets::NOTHING)
         .set_content_arrangement(ContentArrangement::Dynamic)
         .set_width(width.saturating_sub(2).min(u16::MAX as usize) as u16)
-        .set_header(
-            headers
-                .iter()
-                .map(|header| style(*header).dim().bold().to_string()),
-        )
-        .add_rows(rows.iter().cloned());
+        .force_no_tty();
+    // Apply attributes after measuring the text so ANSI codes don't affect wrapping.
+    if console::colors_enabled() {
+        table.enforce_styling();
+        table.style_text_only();
+    }
+    if !headers.is_empty() {
+        table.set_header(headers.iter().map(|header| {
+            Cell::new(header)
+                .add_attribute(Attribute::Dim)
+                .add_attribute(Attribute::Bold)
+        }));
+    }
+    table.add_rows(rows);
     for (header, column) in headers.iter().zip(table.column_iter_mut()) {
         column.set_padding((0, 2));
         if header.ends_with(" ELF") {
@@ -542,7 +616,7 @@ mod tests {
     #[test]
     fn tables_fit_narrow_terminals_without_losing_cell_contents() {
         let headers = ["name", "firmwares", "workspace", "target", "chip"];
-        let rows = vec![vec![
+        let rows: Vec<Vec<String>> = vec![vec![
             "dm-mc02".into(),
             "12".into(),
             "platform/dm-mc02".into(),
