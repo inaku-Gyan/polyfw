@@ -88,53 +88,91 @@ pub(crate) struct Registry {
     pub(crate) firmwares: BTreeMap<String, Firmware>,
 }
 
-/// One process launched directly from the project, with single-pass template expansion.
+/// A project command has either a program or a non-empty list of steps. References in
+/// pre, steps and post must use primary command names. Repeated references run each time.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
+// Keep the exclusions in both branches when local_schema strips the required fields.
+#[schemars(extend("anyOf" = [
+    {"required": ["program"], "properties": {"steps": false}},
+    {"required": ["steps"], "properties": {
+        "program": false, "args": false, "env": false, "working-dir": false
+    }}
+]))]
 pub(crate) struct CommandConfig {
     /// Optional description shown by `plfw exec --list`.
     pub(crate) description: Option<String>,
     /// One alias or an array of aliases. Names and aliases must be unique across project
     /// commands. A local override replaces all aliases. Use an empty array to clear them.
-    #[serde(default, rename = "alias", deserialize_with = "deserialize_aliases")]
+    #[serde(default, rename = "alias", deserialize_with = "deserialize_names")]
     #[schemars(schema_with = "alias_schema")]
     pub(crate) aliases: Vec<String>,
+    /// One project command or a list to run in order before the program or steps.
+    /// A local override replaces the entire list. Use an empty array to clear it.
+    #[serde(default, deserialize_with = "deserialize_names")]
+    #[schemars(schema_with = "names_schema")]
+    pub(crate) pre: Vec<String>,
+    /// One project command or a list to run in order after the program or steps succeed.
+    /// A local override replaces the entire list. Use an empty array to clear it.
+    #[serde(default, deserialize_with = "deserialize_names")]
+    #[schemars(schema_with = "names_schema")]
+    pub(crate) post: Vec<String>,
+    /// Run these project commands in order, stopping on failure. Replaces program.
+    /// A local override replaces the entire list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<String>", extend("minItems" = 1, "items" = {
+        "type": "string", "pattern": REGISTRY_NAME_PATTERN
+    }))]
+    pub(crate) steps: Option<Vec<String>>,
     /// Executable name on PATH or path relative to the project root or absolute.
-    pub(crate) program: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub(crate) program: Option<String>,
     /// Each string supplies one argument. No shell splitting or quoting is applied.
-    #[serde(default)]
-    pub(crate) args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<String>")]
+    pub(crate) args: Option<Vec<String>>,
     /// Additional environment variables. Values support templates.
-    #[serde(default)]
-    pub(crate) env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub(crate) env: Option<BTreeMap<String, String>>,
     /// Child working directory, absolute or relative to the project root. Defaults to the root.
     pub(crate) working_dir: Option<String>,
     /// Accept firmware, profile and --select arguments and allow an interactive firmware picker.
+    /// Only the entry command controls this choice. All steps share the same selection.
     /// By default a template needing firmware data requires a saved selection.
     #[serde(default)]
     pub(crate) allow_selection_args: bool,
 }
 
-fn deserialize_aliases<'de, D: serde::Deserializer<'de>>(
+fn deserialize_names<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<String>, D::Error> {
     #[derive(Deserialize)]
-    #[serde(untagged, expecting = "a command alias or an array of aliases")]
-    enum Aliases {
+    #[serde(untagged, expecting = "a command name or an array of names")]
+    enum Names {
         One(String),
         Many(Vec<String>),
     }
-    Ok(match Aliases::deserialize(deserializer)? {
-        Aliases::One(name) => vec![name],
-        Aliases::Many(names) => names,
+    Ok(match Names::deserialize(deserializer)? {
+        Names::One(name) => vec![name],
+        Names::Many(names) => names,
     })
 }
 
-fn alias_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+fn name_or_list(unique: bool) -> schemars::Schema {
     let name = serde_json::json!({"type": "string", "pattern": REGISTRY_NAME_PATTERN});
     schemars::json_schema!({
-        "oneOf": [name, {"type": "array", "items": name, "uniqueItems": true}]
+        "oneOf": [name, {"type": "array", "items": name, "uniqueItems": unique}]
     })
+}
+
+fn names_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    name_or_list(false)
+}
+
+fn alias_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    name_or_list(true)
 }
 
 /// Project-wide checking and editor settings.

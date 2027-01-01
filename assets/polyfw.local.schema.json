@@ -59,7 +59,7 @@
   "additionalProperties": false,
   "definitions": {
     "CommandConfig": {
-      "description": "One process launched directly from the project, with single-pass template expansion.",
+      "description": "A project command has either a program or a non-empty list of steps. References in\npre, steps and post must use primary command names. Repeated references run each time.",
       "type": "object",
       "properties": {
         "alias": {
@@ -80,7 +80,7 @@
           ]
         },
         "allow-selection-args": {
-          "description": "Accept firmware, profile and --select arguments and allow an interactive firmware picker.\nBy default a template needing firmware data requires a saved selection.",
+          "description": "Accept firmware, profile and --select arguments and allow an interactive firmware picker.\nOnly the entry command controls this choice. All steps share the same selection.\nBy default a template needing firmware data requires a saved selection.",
           "type": "boolean"
         },
         "args": {
@@ -104,9 +104,52 @@
             "type": "string"
           }
         },
+        "post": {
+          "description": "One project command or a list to run in order after the program or steps succeed.\nA local override replaces the entire list. Use an empty array to clear it.",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "uniqueItems": false
+            }
+          ]
+        },
+        "pre": {
+          "description": "One project command or a list to run in order before the program or steps.\nA local override replaces the entire list. Use an empty array to clear it.",
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "uniqueItems": false
+            }
+          ]
+        },
         "program": {
           "description": "Executable name on PATH or path relative to the project root or absolute.",
           "type": "string"
+        },
+        "steps": {
+          "description": "Run these project commands in order, stopping on failure. Replaces program.\nA local override replaces the entire list.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "minItems": 1
         },
         "working-dir": {
           "description": "Child working directory, absolute or relative to the project root. Defaults to the root.",
@@ -116,7 +159,22 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "steps": false
+          }
+        },
+        {
+          "properties": {
+            "args": false,
+            "env": false,
+            "program": false,
+            "working-dir": false
+          }
+        }
+      ]
     },
     "Config": {
       "description": "Project-wide checking and editor settings.",

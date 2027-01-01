@@ -1297,6 +1297,9 @@ fn command_configuration_rejects_invalid_definitions_before_execution() {
         "[commands.demo]\nargs = ['hello']",
         "[commands.demo]\nprogram = '  '",
         "[commands.demo]\nprogram = 'tool'\nsteps = []",
+        "[commands.demo]\nprogram = 'tool'\npre = 1",
+        "[commands.demo]\nprogram = 'tool'\npost = ['ok', 2]",
+        "[commands.demo]\nsteps = 'other'",
         "[commands.demo]\nprogram = 'tool'\nalias = 1",
         "[commands.demo]\nprogram = 'tool'\nalias = ['ok', 2]",
         "[commands.demo]\nprogram = 'tool'\nenv.'a=b' = 'a'",
@@ -1323,6 +1326,57 @@ fn command_configuration_rejects_invalid_definitions_before_execution() {
         .unwrap();
     succeeded(&output);
     assert!(String::from_utf8_lossy(&output.stdout).contains("args = []"));
+}
+
+#[test]
+fn command_steps_require_primary_names_and_acyclic_references_in_both_files() {
+    let fixture = Fixture::new("command-graph");
+    let base = "[commands.first]\nprogram = 'tool'\nalias = 'fst'\n[commands.next]\n";
+    let list = || fixture.command().args(["x", "--list"]).output().unwrap();
+    let invalid = |expected: &str| {
+        let output = list();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(expected),
+            "{expected}: {output:?}"
+        );
+    };
+    for (body, expected) in [
+        ("steps = []", "non-empty"),
+        ("steps = ['first']\nprogram = 'tool'", "exactly one"),
+        ("steps = ['first']\nargs = []", "args"),
+        ("steps = ['first']\nenv = {}", "env"),
+        ("steps = ['first']\nworking-dir = '.'", "working-dir"),
+        ("steps = ['fst']", "fst"),
+        ("program = 'tool'\npost = 'build'", "build"),
+        ("program = 'tool'\npre = 'next'", "next -> next"),
+        (
+            "steps = ['third']\n[commands.third]\nprogram = 'tool'\npost = 'fourth'\n\
+          [commands.fourth]\nprogram = 'tool'\npre = 'next'",
+            "fourth -> next -> third -> fourth",
+        ),
+    ] {
+        fixture.commands(&format!("{base}{body}"));
+        invalid(expected);
+    }
+
+    let local = fixture.root.join("polyfw.local.toml");
+    fixture.commands(&format!("{base}steps = ['private']"));
+    fs::write(&local, "[commands.private]\nprogram = 'tool'").unwrap();
+    invalid("private");
+    fixture.commands(&format!("{base}steps = ['first', 'first']\npre = 'first'"));
+    succeeded(&list());
+    fs::write(&local, "[commands.first]\npost = 'next'").unwrap();
+    invalid("first -> next -> first");
+    succeeded(
+        &fixture
+            .command()
+            .args(["--no-local", "x", "--list"])
+            .output()
+            .unwrap(),
+    );
+    fs::write(&local, "[commands.next]\nprogram = 'tool'").unwrap();
+    invalid("exactly one");
 }
 
 struct Fixture {

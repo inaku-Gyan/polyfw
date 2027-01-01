@@ -88,8 +88,8 @@ impl Project {
     /// No picker, state writes or implicit shell are involved.
     pub fn prepare_inline_command(&self, program: &str, args: &[String]) -> Result<Command> {
         let config = CommandConfig {
-            program: program.into(),
-            args: args.to_vec(),
+            program: Some(program.into()),
+            args: Some(args.to_vec()),
             ..CommandConfig::default()
         };
         self.expand_command(&config, CommandRequest::new("<inline>"), Options::default())
@@ -101,6 +101,12 @@ impl Project {
         request: CommandRequest<'_>,
         mut options: Options<'_>,
     ) -> Result<Command> {
+        if !config.pre.is_empty() || !config.post.is_empty() || config.steps.is_some() {
+            return Err(invalid(format!(
+                "command {:?} requires an execution plan",
+                request.name
+            )));
+        }
         let overrides =
             !matches!(request.choice, FirmwareChoice::WithSaved(None)) || request.profile.is_some();
         if overrides && !config.allow_selection_args {
@@ -111,7 +117,10 @@ impl Project {
         }
 
         let mut scope = Scope::Project;
-        let program = Template::parse(&config.program, &mut scope)?;
+        let program = Template::parse(
+            config.program.as_deref().expect("validated program"),
+            &mut scope,
+        )?;
         let directory = config
             .working_dir
             .as_deref()
@@ -120,11 +129,13 @@ impl Project {
         let args = config
             .args
             .iter()
+            .flatten()
             .map(|arg| Template::parse(arg, &mut scope))
             .collect::<Result<Vec<_>>>()?;
         let env = config
             .env
             .iter()
+            .flatten()
             .map(|(key, value)| Ok((key, Template::parse(value, &mut scope)?)))
             .collect::<Result<Vec<_>>>()?;
 
