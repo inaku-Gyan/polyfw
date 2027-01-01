@@ -57,7 +57,7 @@ use the consuming workspaces' pins rather than inheriting the compiler used to r
 | `src/cli/` | Arguments, dispatch, terminal output, JSON encoding and hardware subprocesses |
 | `src/config/` | Configuration model, Schema, version preflight and dependency path patterns |
 | `src/project/` | Project discovery, queries, workflows, selection state and editor files |
-| `src/project/command.rs`, `src/cli/exec.rs` | Command templates, selection and Cargo scope, process preparation and execution |
+| `src/config/commands.rs`, `src/project/command.rs`, `src/project/command/plan.rs`, `src/cli/exec.rs` | Command references, templates, selection and Cargo scope, process preparation and execution |
 | `src/project/init.rs`, `assets/polyfw.toml` | Configuration template and exclusive initialization |
 | `src/cargo/` | Cargo context and metadata, dependency scopes, stage planning and ELF paths |
 | `src/process.rs` | Stage execution, progress and child output |
@@ -192,6 +192,9 @@ run successfully. In separate copies, a failing integration test and a failing d
 
 The minimal demo's `verify` test checks a passing unit test in the firmware binary. Disabling the
 binary's test target in the copy exercises the check flow for a hardware-only package.
+On Unix, the command sequence test maps `flash` to a build and download, invokes it through
+`d` and checks the resulting ELF with a fake probe-rs. It also exercises `--builtin` and
+the independent `run` command.
 
 The `demos/embassy` test checks Cargo metadata for an enabled library test target, the MCU
 binary's `test = false` setting, and the absence of a package build script. It runs the library's

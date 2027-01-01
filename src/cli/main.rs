@@ -40,14 +40,15 @@ fn advice(error: &polyfw::Error) -> &'static str {
 }
 
 fn main() -> ExitCode {
-    let (cli, mut command) = Cli::parse_with_color();
+    let (invocation, mut command) = Cli::parse_with_color();
+    let cli = invocation.options();
     let ui = Ui::new(cli.color);
     let result = match cli.command {
         None => command
             .print_help()
             .map(|()| ExitCode::SUCCESS)
             .map_err(Into::into),
-        Some(task) => dispatch::run(task, cli.project_root.as_deref(), cli.no_local, &ui),
+        Some(_) => dispatch::run(invocation, &ui),
     };
     match result {
         Ok(exit) => exit,

@@ -235,7 +235,7 @@ target-dir = "target/firmware/buzzer-demo"
 The firmware IDs select the two firmware packages for the same hardware. Each package has one
 binary, so both registrations omit `bin`. Both inherit the same working and intermediate directories, while retaining separate final images.
 
-Both `config` tables are optional; omitting them preserves the defaults shown here.
+The `config` tables are optional. Omitting them preserves the defaults shown here.
 Unknown fields are errors at every level. Firmware and platform IDs start with a lowercase letter and
 contain lowercase letters, digits and single hyphens, for example `demo-board`.
 At least one platform and one firmware are required.
@@ -256,6 +256,7 @@ At least one platform and one firmware are required.
 | `platforms.ID.target-dir`, `firmwares.ID.target-dir` | No | Final-output directory override |
 | `config.local-dependencies` | No | Directory globs selecting reachable path dependencies for checks; default `["./**"]` |
 | `config.vscode.enabled` | No | Manage the entire `.vscode/launch.json` on selection save/clear; default `true` |
+| `config.command-overrides` | No | [Map hardware commands](#override-hardware-commands) to project commands |
 
 For an explicit binary, add `bin = "led-demo"` to `[firmwares.led-demo]`. Without `bin`, polyfw
 infers the sole binary for ELF lookup but leaves Cargo's default build targets intact.
@@ -372,8 +373,8 @@ Define a tool once under `[commands.NAME]` and [run it by name or alias](usage.m
 Command names and aliases follow the firmware ID naming rules and belong to the whole project.
 Every name and alias must be unique across project commands, including within one command.
 An alias refers to the same command with the same arguments and selection policy.
-Each command starts one program. Use a script for multi-step workflows. Review commands in
-both configuration files before running them.
+Each command starts a program or runs a [sequence of project commands](#chain-project-commands).
+Review commands in both configuration files before running them.
 
 Project commands and variables require polyfw 0.7.0 or newer. Set both
 [`config-version` and `min-polyfw-version`](#configuration-compatibility) to at least `"0.7.0"`
@@ -423,12 +424,15 @@ args = [
 The OpenOCD example passes the path through an environment variable so the Tcl command stays
 constant even for paths with spaces. The pyOCD example explicitly selects ELF for Cargo binaries
 that lack a file extension. These tools control their own erase, verification and reset behavior.
-The pyOCD `load` example requests no separate post-write verification. Neither example changes
-[the built-in `flash` and `run` commands](usage.md#flash-and-monitor).
+The pyOCD `load` example requests no separate post-write verification. To make one of these
+commands the default for `plfw flash`, [configure an explicit override](#override-hardware-commands).
 
 | Field | Meaning |
 | --- | --- |
-| `program` | Required executable. A bare name uses `PATH`. Relative paths such as `./tools/pack` start at the project root. |
+| `program` | Executable, required unless using `steps`. A bare name uses `PATH`. Relative paths such as `./tools/pack` start at the project root. |
+| `steps` | Non-empty array of project command names to run in order. Mutually exclusive with `program`, `args`, `env` and `working-dir`. |
+| `pre` | One project command name or an array of names to run before the program or steps. |
+| `post` | One project command name or an array of names to run after the program or steps succeed. |
 | `alias` | Optional string or array of strings. Each alias is a single command name. |
 | `args` | Array of argument strings, empty by default. Each entry remains a single argument after expansion. |
 | `env` | Additional or replacement environment variables with string values. |
@@ -472,8 +476,75 @@ program = "arm-none-eabi-objcopy"
 args = ["-O", "binary", "${elf}", "${elf}.bin"]
 ```
 
-A command defined only in the local file must include `program`. The local schema allows partial
-commands because it cannot know which names already exist. polyfw checks the merged definitions.
+A command defined only in the local file must include `program` or `steps`. The local schema allows
+partial commands because it cannot know which names already exist. polyfw checks the merged definitions.
+
+### Chain project commands
+
+The new `pre`, `post` and `steps` fields require a build newer than 0.7.1. Use a
+[locally generated schema](#register-the-firmware-targets) when working with a development build.
+
+For example, add these commands alongside the [OpenOCD and size commands](#project-commands)
+above. Put the desired `plfw` executable on `PATH` for the build step.
+
+```toml
+[commands.build-fw]
+program = "plfw"
+args = ["build", "${firmware.id}", "--profile", "${profile}"]
+
+[commands.deploy]
+alias = "dp"
+description = "Build, program and report firmware size"
+allow-selection-args = true
+pre = "build-fw"
+steps = ["flash-openocd"]
+post = "size"
+```
+
+`plfw dp led-demo -r` runs `build-fw`, `flash-openocd` and `size` in order with the same
+firmware and profile. You can also set `pre` and `post` directly on a command with a `program`.
+Each reference runs the entire named command, including its own `pre` and `post`. Repeated
+references run each time. A failure stops the sequence, including any pending `post` commands.
+The `plfw` executable in `build-fw` opens the project independently. If the child should ignore
+local overrides, include `--no-local` in its arguments.
+
+Use primary names from `[commands]` in all three fields. Aliases, built-in commands, templates
+and shell expressions cannot serve as references. Configuration loading rejects missing names
+and cycles in the shared file and again after applying [local overrides](#local-overrides).
+Define any local-only references in the local file. Each override replaces the entire field.
+Use `pre = []` or `post = []` to clear a list. A local override cannot switch a shared command
+between `program` and `steps` because the original field would remain in the merged command.
+
+### Override hardware commands
+
+The `config.command-overrides` table requires a build newer than 0.7.1. Use a
+[locally generated schema](#register-the-firmware-targets) with a development build.
+
+Map `flash`, `attach`, `run` or `reset` to the primary name of a [project command](#project-commands).
+For example, add this table to `polyfw.toml` alongside the OpenOCD and pyOCD definitions above.
+
+```toml
+[config.command-overrides]
+flash = "flash-openocd"
+```
+
+To use pyOCD on one machine, put this table in `polyfw.local.toml`.
+
+```toml
+[config.command-overrides]
+flash = "flash-pyocd"
+```
+
+Set `flash = false` to restore the built-in command. Omitting a local key keeps the shared
+setting. Each key is independent. A mapping can point to a program or a [sequence](#chain-project-commands),
+including a project command with the same name, such as `flash = "flash"` for `[commands.flash]`.
+Only primary names are valid on either side. The shared file must resolve its own references
+before [local overrides](#local-overrides) are applied.
+
+The target controls selection arguments and image checks. Use `allow-selection-args = true`
+to accept a firmware and profile, and use `${elf}` in the step that needs an existing image.
+See [Usage](usage.md#use-a-hardware-command-override) for aliases, arguments and how to
+call the built-in command from a wrapper.
 
 ## Configuration compatibility
 

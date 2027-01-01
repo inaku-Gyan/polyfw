@@ -15,7 +15,7 @@ use crate::{LocalConfig, OutputMode, Profile, ProgressEvent, Result, RunReport};
 
 use context::{Context, discover_root, exact_root};
 
-pub use command::{CommandRequest, CommandSummary};
+pub use command::{CommandPlan, CommandRequest, CommandStep, CommandSummary};
 pub use info::{Artifact, DependencyInfo, FirmwareInfo, PlatformInfo, ProjectInfo};
 pub use init::{InitReport, initialize};
 pub use selection::{

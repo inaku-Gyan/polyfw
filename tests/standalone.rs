@@ -915,6 +915,297 @@ program = "other"
 }
 
 #[test]
+fn hardware_overrides_route_aliases_through_exec_and_list_only_real_conflicts() {
+    let fixture = Fixture::new("override-routing");
+    fixture.commands(
+        r#"
+[config.command-overrides]
+flash = "burn"
+attach = "attach"
+run = "both"
+[commands.flash]
+program = "another"
+alias = "download"
+[commands.burn]
+program = "shared"
+alias = ["f", "d"]
+allow-selection-args = true
+args = ["${firmware.id}/${profile}"]
+[commands.attach]
+program = "monitor"
+[commands.both]
+steps = ["burn", "attach"]
+allow-selection-args = true
+"#,
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        "[commands.burn]\nprogram = 'local'",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let output = fixture.command().args(args).output().unwrap();
+        succeeded(&output);
+        output
+    };
+    let list = String::from_utf8(run(&["x", "--list"]).stdout).unwrap();
+    assert!(
+        list.contains("flash*") && list.contains("download*"),
+        "{list}"
+    );
+    assert!(list.contains("f, d") && !list.contains("attach*"), "{list}");
+    assert!(
+        list.contains("overrides (3)") && list.contains("--builtin"),
+        "{list}"
+    );
+    assert!(
+        list.contains("  attach  ->  attach\n  flash   ->  burn\n  run     ->  both"),
+        "{list}"
+    );
+    let preview = |prefix: &[&str]| {
+        let mut args = prefix.to_vec();
+        args.extend([
+            "firmware",
+            "--select",
+            "-r",
+            "--dry-run",
+            "--",
+            "--builtin",
+            "--no-local",
+            "--help",
+        ]);
+        run(&args)
+    };
+    let expected = preview(&["x", "burn"]);
+    assert!(expected.stderr.is_empty());
+    let stdout = String::from_utf8_lossy(&expected.stdout);
+    assert!(stdout.contains(r#"program = "local""#));
+    assert!(stdout.contains(r#"["firmware/release", "--builtin", "--no-local", "--help"]"#));
+    for name in ["flash", "f", "download", "d"] {
+        let output = preview(&["--project-root", "flash", name, "--project-root=."]);
+        assert_eq!(output.stdout, expected.stdout);
+        assert_eq!(output.stderr, b"flash -> burn\n");
+    }
+    assert!(String::from_utf8_lossy(&preview(&["f", "--no-local"]).stdout).contains("shared"));
+    assert!(
+        String::from_utf8_lossy(&run(&["x", "download", "--dry-run"]).stdout).contains("another")
+    );
+    assert_eq!(run(&["attach", "--dry-run"]).stderr, b"attach -> attach\n");
+    let output = run(&["run", "--dry-run", "firmware"]);
+    assert_eq!(
+        output.stdout,
+        run(&["x", "both", "firmware", "--dry-run"]).stdout
+    );
+    assert_eq!(output.stderr, b"run -> both\n");
+    for args in [
+        ["flash", "--dry-run", "--speed", "4000"],
+        ["d", "--speed", "4000", "--dry-run"],
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("--dry-run")
+                && error.contains("--speed")
+                && error.contains("project command"),
+            "{error}"
+        );
+    }
+    for (args, diagnostic) in [
+        (&["attach", "firmware"][..], "allow-selection-args"),
+        (&["run", "--select", "firmware", "--", "arg"], "composite"),
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(diagnostic),
+            "{output:?}"
+        );
+    }
+    assert!(!fixture.root.join(".polyfw-state").exists());
+}
+
+#[test]
+fn hardware_help_stays_project_free_and_builtin_only_applies_to_hardware() {
+    let fixture = Fixture::new("override-help");
+    fs::write(fixture.root.join("polyfw.toml"), "invalid TOML").unwrap();
+    for name in ["flash", "f", "download", "d", "run", "attach", "reset"] {
+        for args in [[name, "--help"], ["help", name]] {
+            let output = fixture.command().args(args).output().unwrap();
+            succeeded(&output);
+            let help = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                help.contains("--builtin")
+                    && help.contains("--probe")
+                    && help.contains("plfw x --list"),
+                "{help}"
+            );
+        }
+    }
+    let help = fixture.command().args(["help", "build"]).output().unwrap();
+    succeeded(&help);
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("--builtin"));
+    for args in [
+        &["--builtin"][..],
+        &["--builtin", "build"],
+        &["probes", "--builtin"],
+        &["--builtin", "x", "--list"],
+        &["mine", "--builtin"],
+        &["--builtin", "f", "--dry-run"],
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+    }
+    let output = fixture
+        .command()
+        .args(["flash", "--builtin"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid registry"));
+}
+
+#[cfg(unix)]
+#[test]
+fn hardware_overrides_never_fall_back_and_builtin_keeps_other_local_settings() {
+    let fixture = Fixture::new("override-probe");
+    fixture.probe();
+    fixture.commands(
+        r#"
+[config.command-overrides]
+reset = "shared"
+attach = "shared"
+[commands.shared]
+allow-selection-args = true
+program = "/bin/echo"
+args = ["${platform.chip}", "${profile}"]
+"#,
+    );
+    let local = fixture.root.join("polyfw.local.toml");
+    fs::write(
+        &local,
+        r#"
+[platforms.model]
+chip = "mine"
+[config.command-overrides]
+reset = "private"
+[commands.private]
+allow-selection-args = true
+program = "/bin/sh"
+args = ["-c", 'echo private && exit 27']
+"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| fixture.command().args(args).output().unwrap();
+    for args in [
+        &["reset", "firmware", "-s", "--probe", "1234:5678"][..],
+        &["reset", "firmware", "-s", "--speed", "1000"],
+        &["attach", "firmware", "-s", "--no-catch-reset"],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&format!("--builtin {}", args[0]))
+        );
+    }
+    assert!(!fixture.root.join(".polyfw-state").exists());
+    let output = run(&["reset", "-s", "firmware", "-r"]);
+    assert_eq!(output.status.code(), Some(27), "{output:?}");
+    assert_eq!(output.stdout, b"selected firmware (release)\nprivate\n");
+    assert_eq!(output.stderr, b"reset -> private\n");
+    let output = run(&["--no-local", "reset", "--", "--builtin"]);
+    succeeded(&output);
+    assert_eq!(output.stdout, b"test-chip release --builtin\n");
+    for args in [
+        ["--builtin", "reset", "--speed", "4000"],
+        ["reset", "--speed", "4000", "--builtin"],
+    ] {
+        let output = run(&args);
+        succeeded(&output);
+        assert_eq!(output.stdout, b"reset\n--chip\nmine\n--speed\n4000\n");
+    }
+    fs::write(&local, "[config.command-overrides]\nreset = false").unwrap();
+    let output = run(&["reset"]);
+    succeeded(&output);
+    assert_eq!(output.stdout, b"reset\n--chip\ntest-chip\n");
+    assert_eq!(run(&["reset", "--dry-run"]).status.code(), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn hardware_override_recursion_is_scoped_to_the_project_and_active_call_chain() {
+    let fixture = Fixture::new("override-chain");
+    let other = Fixture::new("override-other");
+    fixture.probe();
+    other.commands(
+        r#"
+[config.command-overrides]
+run = "multi"
+[commands.multi]
+program = "/bin/echo"
+args = ["other project"]
+"#,
+    );
+    // Bound the subprocess chain independently of plfw's recursion check.
+    fixture.commands(
+        r#"
+[config.command-overrides]
+flash = "flash"
+attach = "again"
+reset = "wrapper"
+run = "multi"
+[commands.flash]
+allow-selection-args = true
+program = "/bin/sh"
+args = ["-c", 'test -z "$ENTERED" || exit 92; export ENTERED=yes; exec "$PLFW" "$NEXT"']
+[commands.again]
+program = "/bin/sh"
+args = ["-c", 'exec "$PLFW" d --select firmware']
+[commands.wrapper]
+program = "/bin/sh"
+args = ["-c", 'exec "$PLFW" --builtin reset firmware']
+[commands.multi]
+steps = ["call-reset", "call-reset", "call-other"]
+[commands.call-reset]
+program = "/bin/sh"
+args = ["-c", 'exec "$PLFW" reset']
+[commands.call-other]
+program = "/bin/sh"
+args = ["-c", 'exec "$PLFW" --project-root "$OTHER" run']
+"#,
+    );
+    let run = |name: &str, next: &str| {
+        fixture
+            .command()
+            .arg(name)
+            .env("PLFW", env!("CARGO_BIN_EXE_plfw"))
+            .env("OTHER", &other.root)
+            .env_remove("ENTERED")
+            .env("NEXT", next)
+            .output()
+            .unwrap()
+    };
+    for next in ["download", "attach"] {
+        let output = run("f", next);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("recursive override") && error.contains("plfw --builtin flash"),
+            "{error}"
+        );
+        assert!(output.stdout.is_empty());
+        assert!(!fixture.root.join(".polyfw-state").exists());
+    }
+    let output = run("run", "");
+    succeeded(&output);
+    assert_eq!(
+        output.stdout,
+        b"reset\n--chip\ntest-chip\nreset\n--chip\ntest-chip\nother project\n"
+    );
+}
+
+#[test]
 fn command_list_explains_an_empty_project_and_omits_empty_columns() {
     let fixture = Fixture::new("command-list");
     let list = || {
@@ -1264,6 +1555,216 @@ env.FROM_LOCAL = "${vars.tool}"
 }
 
 #[test]
+fn command_plan_preview_expands_nested_steps_and_respects_local_replacements() {
+    let fixture = Fixture::new("plan-preview");
+    fixture.commands(
+        r#"
+[commands.check]
+program = "check-tool"
+[commands.flash]
+alias = "burn"
+program = "flash-tool"
+args = ["${firmware.id}", "${profile}"]
+pre = ["check", "check"]
+post = "size"
+env.SECRET = "hidden"
+[commands.size]
+program = "measure"
+[commands.deploy]
+alias = "dp"
+description = "Deploy"
+pre = "size"
+steps = ["flash", "size"]
+post = ["check"]
+allow-selection-args = true
+"#,
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        "[commands.flash]\npre = []\npost = 'local'\n[commands.local]\nprogram = 'mine'\n\
+         [commands.deploy]\nsteps = ['flash']\npost = []",
+    )
+    .unwrap();
+    let list = fixture.command().args(["x", "--list"]).output().unwrap();
+    succeeded(&list);
+    let list = String::from_utf8(list.stdout).unwrap();
+    assert!(
+        list.contains("commands (5)") && list.contains("Deploy"),
+        "{list}"
+    );
+    let preview = |prefix: &[&str]| {
+        let output = fixture
+            .command()
+            .args(prefix)
+            .args(["firmware", "--select", "-r", "--dry-run"])
+            .output()
+            .unwrap();
+        succeeded(&output);
+        assert!(output.stderr.is_empty());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let local = preview(&["dp"]);
+    assert_eq!(local, preview(&["exec", "deploy"]));
+    assert_eq!(local, preview(&["x", "dp"]));
+    assert!(!local.contains("hidden"));
+    assert!(local.contains("  args = [\"firmware\", \"release\"]"));
+    let headers = |preview: &str| {
+        preview
+            .lines()
+            .filter(|line| line.starts_with('['))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(headers(&local), "[1/3] size\n[2/3] flash\n[3/3] local");
+    assert_eq!(
+        headers(&preview(&["--no-local", "dp"])),
+        "[1/7] size\n[2/7] check\n[3/7] check\n[4/7] flash\n[5/7] size\n[6/7] size\n[7/7] check"
+    );
+    assert!(preview(&["--color=always", "dp"]).contains("\x1b["));
+    for (args, expected) in [
+        (
+            &["dp", "--select", "firmware", "--", "unexpected"][..],
+            "composite",
+        ),
+        (&["burn", "firmware", "--dry-run"], "allow-selection-args"),
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{output:?}"
+        );
+    }
+    assert!(!fixture.root.join(".polyfw-state").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn command_steps_isolate_environment_and_append_literals_only_to_the_entry_program() {
+    let fixture = Fixture::new("plan-args");
+    fixture.commands(
+        r#"
+[commands.setup]
+program = "/bin/mkdir"
+args = ["generated"]
+[commands.use-dir]
+program = "/bin/sh"
+working-dir = "generated"
+args = ["-c", 'printf "%s\n" "$LABEL" "$PWD" "$@"', "sh", "fixed"]
+env.LABEL = "main"
+alias = "go"
+pre = "setup"
+post = ["report", "report"]
+[commands.report]
+program = "/bin/sh"
+args = ["-c", 'printf "%s\n" "$LABEL" "$PWD" "$#"', "sh"]
+"#,
+    );
+    let run = |args: &[&str]| {
+        fixture
+            .command()
+            .env("LABEL", "inherited")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = run(&["go", "--dry-run", "--", "two words", "${elf}"]);
+    succeeded(&preview);
+    let warning = String::from_utf8_lossy(&preview.stderr);
+    assert!(
+        warning.contains("warning") && warning.contains("generated"),
+        "{warning}"
+    );
+    assert!(!fixture.root.join("generated").exists());
+    let output = run(&["go", "--", "two words", "${elf}"]);
+    succeeded(&output);
+    let root = fixture.root.canonicalize().unwrap();
+    let root = root.display();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "main\n{root}/generated\nfixed\ntwo words\n${{elf}}\ninherited\n{root}\n0\ninherited\n{root}\n0\n"
+        )
+    );
+    assert_eq!(
+        output.stderr,
+        b"[1/4] setup\n[2/4] use-dir\n[3/4] report\n[4/4] report\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn command_steps_stop_on_the_first_failure_and_validate_later_templates_before_launch() {
+    let fixture = Fixture::new("plan-errors");
+    fixture.commands(
+        r#"
+[commands.before]
+program = "/bin/sh"
+args = ["-c", 'echo before && exit "$PRE"']
+[commands.body]
+pre = "before"
+post = ["after", "last"]
+program = "/bin/sh"
+args = ["-c", 'echo body && exit "$MAIN"']
+allow-selection-args = true
+[commands.after]
+program = "/bin/sh"
+args = ["-c", 'echo after && exit "$POST"']
+[commands.last]
+program = "missing-tool"
+"#,
+    );
+    let run = |failure: &str| {
+        fixture
+            .command()
+            .args(["body", "firmware", "--select"])
+            .env("PRE", "0")
+            .env("MAIN", "0")
+            .env("POST", "0")
+            .env(failure, "37")
+            .output()
+            .unwrap()
+    };
+    for (failure, expected, name) in [
+        ("PRE", "before\n", "before"),
+        ("MAIN", "before\nbody\n", "body"),
+        ("POST", "before\nbody\nafter\n", "after"),
+    ] {
+        let output = run(failure);
+        assert_eq!(output.status.code(), Some(37), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(name) && stderr.contains("37") && !stderr.contains("[4/4]"),
+            "{stderr}"
+        );
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("selected firmware\n{expected}")
+        );
+        assert!(fixture.root.join(".polyfw-state/selected").is_file());
+    }
+    let output = run("UNUSED");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains("last") && stderr.contains("missing-tool"),
+        "{stderr}"
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        "[commands.last]\nenv.KEY = '${vars.missing}'",
+    )
+    .unwrap();
+    let output = run("PRE");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("last") && stderr.contains("${vars.missing}"),
+        "{stderr}"
+    );
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("before"));
+}
+
+#[test]
 fn command_aliases_are_unique_across_all_project_commands() {
     let fixture = Fixture::new("invalid-aliases");
     for (value, expected) in [
@@ -1297,6 +1798,9 @@ fn command_configuration_rejects_invalid_definitions_before_execution() {
         "[commands.demo]\nargs = ['hello']",
         "[commands.demo]\nprogram = '  '",
         "[commands.demo]\nprogram = 'tool'\nsteps = []",
+        "[commands.demo]\nprogram = 'tool'\npre = 1",
+        "[commands.demo]\nprogram = 'tool'\npost = ['ok', 2]",
+        "[commands.demo]\nsteps = 'other'",
         "[commands.demo]\nprogram = 'tool'\nalias = 1",
         "[commands.demo]\nprogram = 'tool'\nalias = ['ok', 2]",
         "[commands.demo]\nprogram = 'tool'\nenv.'a=b' = 'a'",
@@ -1323,6 +1827,57 @@ fn command_configuration_rejects_invalid_definitions_before_execution() {
         .unwrap();
     succeeded(&output);
     assert!(String::from_utf8_lossy(&output.stdout).contains("args = []"));
+}
+
+#[test]
+fn command_steps_require_primary_names_and_acyclic_references_in_both_files() {
+    let fixture = Fixture::new("command-graph");
+    let base = "[commands.first]\nprogram = 'tool'\nalias = 'fst'\n[commands.next]\n";
+    let list = || fixture.command().args(["x", "--list"]).output().unwrap();
+    let invalid = |expected: &str| {
+        let output = list();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(expected),
+            "{expected}: {output:?}"
+        );
+    };
+    for (body, expected) in [
+        ("steps = []", "non-empty"),
+        ("steps = ['first']\nprogram = 'tool'", "exactly one"),
+        ("steps = ['first']\nargs = []", "args"),
+        ("steps = ['first']\nenv = {}", "env"),
+        ("steps = ['first']\nworking-dir = '.'", "working-dir"),
+        ("steps = ['fst']", "fst"),
+        ("program = 'tool'\npost = 'build'", "build"),
+        ("program = 'tool'\npre = 'next'", "next -> next"),
+        (
+            "steps = ['third']\n[commands.third]\nprogram = 'tool'\npost = 'fourth'\n\
+          [commands.fourth]\nprogram = 'tool'\npre = 'next'",
+            "fourth -> next -> third -> fourth",
+        ),
+    ] {
+        fixture.commands(&format!("{base}{body}"));
+        invalid(expected);
+    }
+
+    let local = fixture.root.join("polyfw.local.toml");
+    fixture.commands(&format!("{base}steps = ['private']"));
+    fs::write(&local, "[commands.private]\nprogram = 'tool'").unwrap();
+    invalid("private");
+    fixture.commands(&format!("{base}steps = ['first', 'first']\npre = 'first'"));
+    succeeded(&list());
+    fs::write(&local, "[commands.first]\npost = 'next'").unwrap();
+    invalid("first -> next -> first");
+    succeeded(
+        &fixture
+            .command()
+            .args(["--no-local", "x", "--list"])
+            .output()
+            .unwrap(),
+    );
+    fs::write(&local, "[commands.next]\nprogram = 'tool'").unwrap();
+    invalid("exactly one");
 }
 
 struct Fixture {

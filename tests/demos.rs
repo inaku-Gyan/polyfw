@@ -246,6 +246,106 @@ fn minimal_example_discovers_selects_and_builds_the_reported_artifact() {
     assert!(!example.root.join(".polyfw-state/selected").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn minimal_command_chain_builds_the_missing_elf_before_the_probe_step() {
+    let example = Example::new("minimal");
+    example.append_source(
+        "polyfw.toml",
+        r#"
+[config.command-overrides]
+flash = "deploy"
+[commands.build-fw]
+program = "plfw"
+args = ["build", "${firmware.id}", "--profile", "${profile}"]
+env.EXPECTED = "${elf-path}"
+[commands.load]
+program = "probe-rs"
+args = ["download", "${elf}"]
+allow-selection-args = true
+[commands.deploy]
+alias = "dp"
+allow-selection-args = true
+steps = ["build-fw", "load"]
+[commands.without-build]
+allow-selection-args = true
+program = "plfw"
+args = ["--version"]
+post = "load"
+"#,
+    );
+    let (tools, log) = fake_probe::install(&example.root);
+    let bin = Path::new(env!("CARGO_BIN_EXE_plfw")).parent().unwrap();
+    let path =
+        std::env::join_paths(std::iter::once(bin.to_owned()).chain(std::env::split_paths(&tools)))
+            .unwrap();
+    let run = |args: &[&str]| {
+        example
+            .command(args)
+            .env("PATH", &path)
+            .env("POLYFW_TEST_PROBE_LOG", &log)
+            .env("POLYFW_TEST_PROBE_STATUS", "0")
+            .output()
+            .unwrap()
+    };
+    let report = example.json(&["info", "--json"]);
+    let path = artifact(&report, "blinky", "release")["path"]
+        .as_str()
+        .unwrap();
+    failed(run(&["load", "blinky", "-r", "--dry-run"]), "ELF not found");
+    let preview = succeeded(run(&["dp", "blinky", "-r", "--select", "--dry-run"]));
+    let overridden = succeeded(run(&["flash", "blinky", "-r", "--select", "--dry-run"]));
+    assert_eq!(overridden.stdout, preview.stdout);
+    assert!(overridden.stderr.starts_with(b"flash -> deploy\n"));
+    let stdout = String::from_utf8_lossy(&preview.stdout);
+    assert!(stdout.contains("[1/2] build-fw") && stdout.contains("[2/2] load"));
+    assert!(stdout.contains(path), "{stdout}");
+    let warning = String::from_utf8_lossy(&preview.stderr);
+    assert!(
+        warning.contains("warning") && warning.contains("ELF not found"),
+        "{warning}"
+    );
+    assert!(!example.root.join(".polyfw-state/selected").exists());
+    assert!(!Path::new(path).exists());
+    failed(run(&["without-build", "blinky", "-r"]), "ELF not found");
+    assert!(!log.exists());
+
+    succeeded(run(&["d", "blinky", "-r"]));
+    assert_arm_artifact(&example.json(&["info", "--json"]), "blinky", "release");
+    let invocation = fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        invocation.split_terminator('\0').collect::<Vec<_>>(),
+        [example.root.to_str().unwrap(), "download", path]
+    );
+    for action in ["download", "run"] {
+        fs::remove_file(&log).unwrap();
+        let mut args = vec![action, "blinky", "-r", "--speed", "4000"];
+        if action == "download" {
+            args.push("--builtin");
+        }
+        succeeded(run(&args));
+        let invocation = fs::read_to_string(&log).unwrap();
+        let fields = invocation.split_terminator('\0').collect::<Vec<_>>();
+        assert_eq!(
+            &fields[1..8],
+            &[
+                action,
+                "--chip",
+                "STM32F401RETx",
+                "--speed",
+                "4000",
+                path,
+                "--verify"
+            ]
+        );
+    }
+    assert!(
+        succeeded(run(&["dp", "blinky", "-r", "--dry-run"]))
+            .stderr
+            .is_empty()
+    );
+}
+
 #[test]
 fn minimal_example_verifies_enabled_binary_tests() {
     let example = Example::new("minimal");
@@ -699,9 +799,12 @@ fn multi_firmware_example_rejects_images_shared_across_profiles() {
         "polyfw.toml",
         r#"
 [commands.flash-tool]
+pre = "probe-check"
 program = "probe-rs"
 allow-selection-args = true
 args = ["${elf}"]
+[commands.probe-check]
+program = "probe-rs"
 [commands.editor]
 program = "other"
 allow-selection-args = true
@@ -766,6 +869,13 @@ allow-selection-args = true
                     "--release",
                     "--dry-run",
                 ])
+                .output()
+                .unwrap(),
+            "ambiguous firmware image",
+        );
+        failed(
+            example
+                .command(&["flash-tool", "led-demo", "-r", "--dry-run"])
                 .output()
                 .unwrap(),
             "ambiguous firmware image",
