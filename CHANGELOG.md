@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.0]
+
+### Added
+
+- [Chain project commands](docs/configuration.md#chain-project-commands) with `pre` and `post`,
+  or define a sequence with `steps`. All steps share one firmware and profile. The first
+  failure stops the sequence. Use `--dry-run` to preview each process in order.
+- [Override hardware commands](docs/configuration.md#override-hardware-commands) by mapping
+  `flash`, `attach`, `run` or `reset` to a project command. Built-in aliases follow the mapping.
+  Use `plfw x --list` to see active overrides and `plfw --builtin flash` to bypass one.
+  A local setting such as `flash = false` restores the built-in command.
+- Rust callers can look up a project command with `Project::command`, inspect active mappings
+  with `Project::command_overrides` and iterate over processes with `Project::prepare_command_plan`.
+
+### Upgrade
+
+- Existing configurations from 0.3.0 onward remain supported. To adopt the new fields, set
+  both [version declarations](docs/configuration.md#configuration-compatibility) to `"0.8.0"`
+  and update the schema URL. New `plfw init` templates use these versions.
+- Overrides use [project command arguments](docs/usage.md#use-a-hardware-command-override).
+  Enable `allow-selection-args` on the entry command to accept a firmware and profile.
+  Use `--builtin` for probe-rs options such as `--speed`.
+- Rust callers that accept multi-process commands should use `prepare_command_plan`.
+  `prepare_command` continues to return one process and rejects multi-process plans.
+
 ## [0.7.1]
 
 ### Changed
@@ -210,6 +235,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.8.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.0...v0.6.1

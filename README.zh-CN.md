@@ -120,7 +120,7 @@ plfw --version
 
 ```toml
 [dependencies]
-polyfw = { version = "0.7", default-features = false }
+polyfw = { version = "0.8", default-features = false }
 ```
 
 以下示例使用 `release` profile 构建名为 `hello` 的固件。

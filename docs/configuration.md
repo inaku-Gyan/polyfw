@@ -201,10 +201,10 @@ files. Cargo output directories are configured independently. Customize the gene
 against the same platform:
 
 ```toml
-#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.7.1/assets/polyfw.schema.json
+#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.8.0/assets/polyfw.schema.json
 
-config-version = "0.7.1"
-min-polyfw-version = "0.7.0"
+config-version = "0.8.0"
+min-polyfw-version = "0.8.0"
 
 [config]
 local-dependencies = ["./**"]
@@ -481,8 +481,9 @@ partial commands because it cannot know which names already exist. polyfw checks
 
 ### Chain project commands
 
-The new `pre`, `post` and `steps` fields require a build newer than 0.7.1. Use a
-[locally generated schema](#register-the-firmware-targets) when working with a development build.
+The `pre`, `post` and `steps` fields require polyfw 0.8.0 or newer. Set both
+[version declarations](#configuration-compatibility) to at least `"0.8.0"` and update the
+[schema URL](#register-the-firmware-targets) to match `config-version`.
 
 For example, add these commands alongside the [OpenOCD and size commands](#project-commands)
 above. Put the desired `plfw` executable on `PATH` for the build step.
@@ -517,8 +518,9 @@ between `program` and `steps` because the original field would remain in the mer
 
 ### Override hardware commands
 
-The `config.command-overrides` table requires a build newer than 0.7.1. Use a
-[locally generated schema](#register-the-firmware-targets) with a development build.
+The `config.command-overrides` table requires polyfw 0.8.0 or newer. Set both
+[version declarations](#configuration-compatibility) to at least `"0.8.0"` and update the
+[schema URL](#register-the-firmware-targets) to match `config-version`.
 
 Map `flash`, `attach`, `run` or `reset` to the primary name of a [project command](#project-commands).
 For example, add this table to `polyfw.toml` alongside the OpenOCD and pyOCD definitions above.
@@ -556,7 +558,7 @@ follows; it is neither the firmware package version nor the last CLI that ran on
 correctly. Neither declaration changes merely because the operating CLI is upgraded.
 
 The oldest supported configuration is `0.3.0`. For new projects, `plfw init` recommends a
-minimum CLI of `0.7.0` so that commands, variables and local overrides work as documented.
+minimum CLI of `0.8.0` so that command sequences and hardware overrides work as documented.
 Existing projects can keep their declarations until they adopt a newer capability.
 Each CLI compares version precedence, ignoring build metadata, and requires all three conditions:
 
