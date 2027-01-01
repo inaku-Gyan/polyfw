@@ -25,6 +25,7 @@
         }
       ],
       "default": {
+        "command-overrides": {},
         "local-dependencies": [
           "./**"
         ],
@@ -212,10 +213,42 @@
         }
       ]
     },
+    "CommandOverride": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        },
+        {
+          "type": "boolean",
+          "const": false
+        }
+      ]
+    },
     "Config": {
       "description": "Project-wide checking and editor settings.",
       "type": "object",
       "properties": {
+        "command-overrides": {
+          "description": "Redirect a hardware command and its CLI aliases to a primary name in [commands].\nSet a key to false to restore its built-in behavior, including in polyfw.local.toml.",
+          "type": "object",
+          "properties": {
+            "attach": {
+              "$ref": "#/definitions/CommandOverride"
+            },
+            "flash": {
+              "$ref": "#/definitions/CommandOverride"
+            },
+            "reset": {
+              "$ref": "#/definitions/CommandOverride"
+            },
+            "run": {
+              "$ref": "#/definitions/CommandOverride"
+            }
+          },
+          "additionalProperties": false,
+          "default": {}
+        },
         "local-dependencies": {
           "description": "Directory globs selecting reachable path packages for fmt, lint, test, verify\nand detailed info. Defaults to `[\"./**\"]`; `[]` selects no dependency packages.\nThe firmware itself is always included; registry and Git dependencies are excluded.\n\nMatch each package's canonical Cargo.toml directory. Relative patterns start\nbeside polyfw.toml; absolute paths and leading `..` can include external packages.\n`shared` matches only that directory, `shared/*` its immediate children, and\n`shared/**` the directory and all descendants. Literal prefixes are canonicalized;\n`..` must precede wildcards. Unmatched valid patterns select nothing; invalid\npatterns are errors. These globs select checks, not Cargo's dependency builds.",
           "type": "array",

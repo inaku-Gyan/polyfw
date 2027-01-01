@@ -64,6 +64,18 @@ impl<'a> CommandRequest<'a> {
 }
 
 impl Project {
+    /// Lists active CLI overrides as (built-in name, primary project command name) pairs.
+    /// Local settings are applied when opening the project. These mappings do not affect
+    /// [`Self::command`], command references or other library operations.
+    pub fn command_overrides(&self) -> impl ExactSizeIterator<Item = (&'static str, &str)> {
+        self.context
+            .registry
+            .config
+            .command_overrides
+            .iter()
+            .map(|(builtin, name)| (builtin.name(), name.as_str()))
+    }
+
     /// Lists each command once in primary name order, including private local commands.
     pub fn commands(&self) -> impl ExactSizeIterator<Item = CommandSummary<'_>> {
         self.context

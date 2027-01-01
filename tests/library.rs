@@ -143,6 +143,88 @@ program = "measure"
 }
 
 #[test]
+fn command_overrides_track_primary_names_across_shared_and_local_snapshots() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let base = root.join("polyfw.toml");
+    let local = root.join("polyfw.local.toml");
+    let source = r#"
+config-version = "0.7.1"
+min-polyfw-version = "0.7.0"
+[platforms.board]
+chip = "chip"
+target = "host-tuple"
+[firmwares.demo]
+platform = "board"
+package = "demo"
+[commands.flash]
+alias = "burn"
+program = "tool"
+[commands.deploy]
+steps = ["flash"]
+[config.command-overrides]
+flash = "flash"
+run = "deploy"
+reset = "flash"
+"#;
+    fs::write(&base, source).unwrap();
+    fs::write(
+        &local,
+        "[config.command-overrides]\nflash = 'local'\nreset = false\nattach = 'local'\n\
+         [commands.local]\nprogram = 'other'",
+    )
+    .unwrap();
+    let shared = Project::open_with(root, LocalConfig::Ignore).unwrap();
+    assert_eq!(
+        shared.command_overrides().collect::<Vec<_>>(),
+        [("flash", "flash"), ("reset", "flash"), ("run", "deploy")]
+    );
+    let project = Project::open(root).unwrap();
+    assert_eq!(
+        project.command_overrides().collect::<Vec<_>>(),
+        [("attach", "local"), ("flash", "local"), ("run", "deploy")]
+    );
+    assert!(project.command("run").is_none());
+    for name in ["flash", "burn", "deploy"] {
+        let command = project
+            .prepare_command(CommandRequest::new(name), Options::default())
+            .unwrap();
+        assert_eq!(command.get_program(), "tool");
+    }
+
+    // A local replacement cannot repair a missing reference in the shared file.
+    fs::write(
+        &base,
+        source.replace("flash = \"flash\"", "flash = 'local'"),
+    )
+    .unwrap();
+    let error = Project::open(root).unwrap_err();
+    assert!(
+        error.to_string().contains("config.command-overrides.flash"),
+        "{error}"
+    );
+    fs::write(&base, source).unwrap();
+    for (assignment, diagnostic) in [
+        ("flash = 'burn'", "primary name"),
+        ("reset = 'absent'", "absent"),
+        ("run = ''", "primary name"),
+        ("attach = true", "or false"),
+        ("flash = []", "or false"),
+        ("build = 'deploy'", "unknown variant `build`"),
+        ("f = 'flash'", "unknown variant `f`"),
+    ] {
+        fs::write(&local, format!("[config.command-overrides]\n{assignment}")).unwrap();
+        let error = Project::open(root).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Configuration);
+        let message = error.to_string();
+        assert!(
+            message.contains("polyfw.local.toml") && message.contains(diagnostic),
+            "{assignment}: {message}"
+        );
+    }
+}
+
+#[test]
 fn preparing_a_command_only_picks_when_allowed_and_resolves_the_inherited_working_directory() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

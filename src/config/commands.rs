@@ -31,6 +31,15 @@ impl Registry {
             }
             command.validate_body(name)?;
         }
+        for (builtin, name) in &self.config.command_overrides {
+            if !self.commands.contains_key(name) {
+                return Err(format!(
+                    "config.command-overrides.{} refers to unknown project command {name:?}. Use a primary name from [commands]",
+                    builtin.name()
+                )
+                .into());
+            }
+        }
         self.command_order(self.commands.keys().map(String::as_str))?;
         Ok(())
     }

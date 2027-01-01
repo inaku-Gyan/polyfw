@@ -191,6 +191,14 @@ pub(crate) struct Config {
     /// patterns are errors. These globs select checks, not Cargo's dependency builds.
     #[serde(rename = "local-dependencies")]
     pub(crate) local_dependencies: Vec<String>,
+    /// Redirect a hardware command and its CLI aliases to a primary name in [commands].
+    /// Set a key to false to restore its built-in behavior, including in polyfw.local.toml.
+    #[serde(
+        rename = "command-overrides",
+        deserialize_with = "deserialize_command_overrides"
+    )]
+    #[schemars(with = "BTreeMap<HardwareCommand, CommandOverride>")]
+    pub(crate) command_overrides: BTreeMap<HardwareCommand, String>,
     /// Editor-file management when saving or clearing firmware selection.
     pub(crate) vscode: VscodeConfig,
 }
@@ -199,9 +207,62 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             local_dependencies: vec!["./**".into()],
+            command_overrides: BTreeMap::new(),
             vscode: VscodeConfig::default(),
         }
     }
+}
+
+#[derive(
+    Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum HardwareCommand {
+    Attach,
+    Flash,
+    Reset,
+    Run,
+}
+
+impl HardwareCommand {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Attach => "attach",
+            Self::Flash => "flash",
+            Self::Reset => "reset",
+            Self::Run => "run",
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "a primary project command name or false")]
+enum CommandOverride {
+    Name(#[schemars(extend("pattern" = REGISTRY_NAME_PATTERN))] String),
+    Flag(#[schemars(extend("const" = false))] bool),
+}
+
+fn deserialize_command_overrides<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<HardwareCommand, String>, D::Error> {
+    let overrides = BTreeMap::<HardwareCommand, CommandOverride>::deserialize(deserializer)?;
+    let mut active = BTreeMap::new();
+    for (builtin, value) in overrides {
+        match value {
+            CommandOverride::Name(name) => {
+                active.insert(builtin, name);
+            }
+            // A local false replaces the shared name in the raw TOML before this pass.
+            CommandOverride::Flag(false) => {}
+            CommandOverride::Flag(true) => {
+                return Err(serde::de::Error::custom(format!(
+                    "config.command-overrides.{} must be a primary project command name or false",
+                    builtin.name()
+                )));
+            }
+        }
+    }
+    Ok(active)
 }
 
 /// VS Code launch-file generation settings.

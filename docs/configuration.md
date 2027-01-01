@@ -235,7 +235,7 @@ target-dir = "target/firmware/buzzer-demo"
 The firmware IDs select the two firmware packages for the same hardware. Each package has one
 binary, so both registrations omit `bin`. Both inherit the same working and intermediate directories, while retaining separate final images.
 
-Both `config` tables are optional; omitting them preserves the defaults shown here.
+The `config` tables are optional. Omitting them preserves the defaults shown here.
 Unknown fields are errors at every level. Firmware and platform IDs start with a lowercase letter and
 contain lowercase letters, digits and single hyphens, for example `demo-board`.
 At least one platform and one firmware are required.
@@ -256,6 +256,7 @@ At least one platform and one firmware are required.
 | `platforms.ID.target-dir`, `firmwares.ID.target-dir` | No | Final-output directory override |
 | `config.local-dependencies` | No | Directory globs selecting reachable path dependencies for checks; default `["./**"]` |
 | `config.vscode.enabled` | No | Manage the entire `.vscode/launch.json` on selection save/clear; default `true` |
+| `config.command-overrides` | No | [Map hardware commands](#override-hardware-commands) to project commands |
 
 For an explicit binary, add `bin = "led-demo"` to `[firmwares.led-demo]`. Without `bin`, polyfw
 infers the sole binary for ELF lookup but leaves Cargo's default build targets intact.
@@ -423,8 +424,8 @@ args = [
 The OpenOCD example passes the path through an environment variable so the Tcl command stays
 constant even for paths with spaces. The pyOCD example explicitly selects ELF for Cargo binaries
 that lack a file extension. These tools control their own erase, verification and reset behavior.
-The pyOCD `load` example requests no separate post-write verification. Neither example changes
-[the built-in `flash` and `run` commands](usage.md#flash-and-monitor).
+The pyOCD `load` example requests no separate post-write verification. To make one of these
+commands the default for `plfw flash`, [configure an explicit override](#override-hardware-commands).
 
 | Field | Meaning |
 | --- | --- |
@@ -513,6 +514,37 @@ and cycles in the shared file and again after applying [local overrides](#local-
 Define any local-only references in the local file. Each override replaces the entire field.
 Use `pre = []` or `post = []` to clear a list. A local override cannot switch a shared command
 between `program` and `steps` because the original field would remain in the merged command.
+
+### Override hardware commands
+
+The `config.command-overrides` table requires a build newer than 0.7.1. Use a
+[locally generated schema](#register-the-firmware-targets) with a development build.
+
+Map `flash`, `attach`, `run` or `reset` to the primary name of a [project command](#project-commands).
+For example, add this table to `polyfw.toml` alongside the OpenOCD and pyOCD definitions above.
+
+```toml
+[config.command-overrides]
+flash = "flash-openocd"
+```
+
+To use pyOCD on one machine, put this table in `polyfw.local.toml`.
+
+```toml
+[config.command-overrides]
+flash = "flash-pyocd"
+```
+
+Set `flash = false` to restore the built-in command. Omitting a local key keeps the shared
+setting. Each key is independent. A mapping can point to a program or a [sequence](#chain-project-commands),
+including a project command with the same name, such as `flash = "flash"` for `[commands.flash]`.
+Only primary names are valid on either side. The shared file must resolve its own references
+before [local overrides](#local-overrides) are applied.
+
+The target controls selection arguments and image checks. Use `allow-selection-args = true`
+to accept a firmware and profile, and use `${elf}` in the step that needs an existing image.
+See [Usage](usage.md#flash-and-monitor) for aliases, arguments and how to call the built-in
+command from a wrapper.
 
 ## Configuration compatibility
 
