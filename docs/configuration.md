@@ -201,9 +201,9 @@ files. Cargo output directories are configured independently. Customize the gene
 against the same platform:
 
 ```toml
-#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.7.0/assets/polyfw.schema.json
+#:schema https://raw.githubusercontent.com/inaku-Gyan/polyfw/v0.7.1/assets/polyfw.schema.json
 
-config-version = "0.7.0"
+config-version = "0.7.1"
 min-polyfw-version = "0.7.0"
 
 [config]

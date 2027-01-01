@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.1]
+
+### Changed
+
+- [`plfw x --list` and `plfw exec --list`](docs/usage.md#run-a-project-command) now show a
+  table of command names, aliases and descriptions that wraps to fit the terminal. Empty
+  columns are hidden. An asterisk (`*`) marks each name or alias that requires `plfw x NAME`
+  or `plfw exec NAME` because a built-in takes priority.
+- Projects with no commands get a hint about where to define one. The command still exits
+  successfully.
+
+### Upgrade
+
+- Existing configuration files need no changes. Scripts that parse `--list` output should
+  account for the new table, conflict markers and empty project message.
+
 ## [0.7.0]
 
 ### Added
@@ -194,6 +210,7 @@
   Schema with `schema`.
 - Install from crates.io or use prebuilt Linux, macOS and Windows archives from GitHub Releases.
 
+[0.7.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/inaku-Gyan/polyfw/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/inaku-Gyan/polyfw/compare/v0.5.1...v0.6.0
