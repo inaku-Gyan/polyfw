@@ -149,8 +149,8 @@ fn command_overrides_track_primary_names_across_shared_and_local_snapshots() {
     let base = root.join("polyfw.toml");
     let local = root.join("polyfw.local.toml");
     let source = r#"
-config-version = "0.7.1"
-min-polyfw-version = "0.7.0"
+config-version = "0.8.0"
+min-polyfw-version = "0.8.0"
 [platforms.board]
 chip = "chip"
 target = "host-tuple"
@@ -298,8 +298,8 @@ fn command_plans_share_one_choice_and_check_inputs_as_steps_are_requested() {
     fs::write(
         root.join("polyfw.toml"),
         r#"
-config-version = "0.7.1"
-min-polyfw-version = "0.7.0"
+config-version = "0.8.0"
+min-polyfw-version = "0.8.0"
 [config.vscode]
 enabled = false
 [platforms.board]
@@ -388,7 +388,7 @@ fn planning_repeated_commands_counts_their_processes_without_materializing_them(
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mut source = String::from(
-        "config-version = '0.7.1'\nmin-polyfw-version = '0.7.0'\n\
+        "config-version = '0.8.0'\nmin-polyfw-version = '0.8.0'\n\
          [platforms.board]\nchip = 'chip'\ntarget = 'host-tuple'\n\
          [firmwares.demo]\nplatform = 'board'\npackage = 'demo'\n\
          [commands.c0]\nprogram = 'tool'\n",
