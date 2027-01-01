@@ -1264,6 +1264,216 @@ env.FROM_LOCAL = "${vars.tool}"
 }
 
 #[test]
+fn command_plan_preview_expands_nested_steps_and_respects_local_replacements() {
+    let fixture = Fixture::new("plan-preview");
+    fixture.commands(
+        r#"
+[commands.check]
+program = "check-tool"
+[commands.flash]
+alias = "burn"
+program = "flash-tool"
+args = ["${firmware.id}", "${profile}"]
+pre = ["check", "check"]
+post = "size"
+env.SECRET = "hidden"
+[commands.size]
+program = "measure"
+[commands.deploy]
+alias = "dp"
+description = "Deploy"
+pre = "size"
+steps = ["flash", "size"]
+post = ["check"]
+allow-selection-args = true
+"#,
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        "[commands.flash]\npre = []\npost = 'local'\n[commands.local]\nprogram = 'mine'\n\
+         [commands.deploy]\nsteps = ['flash']\npost = []",
+    )
+    .unwrap();
+    let list = fixture.command().args(["x", "--list"]).output().unwrap();
+    succeeded(&list);
+    let list = String::from_utf8(list.stdout).unwrap();
+    assert!(
+        list.contains("commands (5)") && list.contains("Deploy"),
+        "{list}"
+    );
+    let preview = |prefix: &[&str]| {
+        let output = fixture
+            .command()
+            .args(prefix)
+            .args(["firmware", "--select", "-r", "--dry-run"])
+            .output()
+            .unwrap();
+        succeeded(&output);
+        assert!(output.stderr.is_empty());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let local = preview(&["dp"]);
+    assert_eq!(local, preview(&["exec", "deploy"]));
+    assert_eq!(local, preview(&["x", "dp"]));
+    assert!(!local.contains("hidden"));
+    assert!(local.contains("  args = [\"firmware\", \"release\"]"));
+    let headers = |preview: &str| {
+        preview
+            .lines()
+            .filter(|line| line.starts_with('['))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(headers(&local), "[1/3] size\n[2/3] flash\n[3/3] local");
+    assert_eq!(
+        headers(&preview(&["--no-local", "dp"])),
+        "[1/7] size\n[2/7] check\n[3/7] check\n[4/7] flash\n[5/7] size\n[6/7] size\n[7/7] check"
+    );
+    assert!(preview(&["--color=always", "dp"]).contains("\x1b["));
+    for (args, expected) in [
+        (
+            &["dp", "--select", "firmware", "--", "unexpected"][..],
+            "composite",
+        ),
+        (&["burn", "firmware", "--dry-run"], "allow-selection-args"),
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{output:?}"
+        );
+    }
+    assert!(!fixture.root.join(".polyfw-state").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn command_steps_isolate_environment_and_append_literals_only_to_the_entry_program() {
+    let fixture = Fixture::new("plan-args");
+    fixture.commands(
+        r#"
+[commands.setup]
+program = "/bin/mkdir"
+args = ["generated"]
+[commands.use-dir]
+program = "/bin/sh"
+working-dir = "generated"
+args = ["-c", 'printf "%s\n" "$LABEL" "$PWD" "$@"', "sh", "fixed"]
+env.LABEL = "main"
+alias = "go"
+pre = "setup"
+post = ["report", "report"]
+[commands.report]
+program = "/bin/sh"
+args = ["-c", 'printf "%s\n" "$LABEL" "$PWD" "$#"', "sh"]
+"#,
+    );
+    let run = |args: &[&str]| {
+        fixture
+            .command()
+            .env("LABEL", "inherited")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = run(&["go", "--dry-run", "--", "two words", "${elf}"]);
+    succeeded(&preview);
+    let warning = String::from_utf8_lossy(&preview.stderr);
+    assert!(
+        warning.contains("warning") && warning.contains("generated"),
+        "{warning}"
+    );
+    assert!(!fixture.root.join("generated").exists());
+    let output = run(&["go", "--", "two words", "${elf}"]);
+    succeeded(&output);
+    let root = fixture.root.canonicalize().unwrap();
+    let root = root.display();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "main\n{root}/generated\nfixed\ntwo words\n${{elf}}\ninherited\n{root}\n0\ninherited\n{root}\n0\n"
+        )
+    );
+    assert_eq!(
+        output.stderr,
+        b"[1/4] setup\n[2/4] use-dir\n[3/4] report\n[4/4] report\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn command_steps_stop_on_the_first_failure_and_validate_later_templates_before_launch() {
+    let fixture = Fixture::new("plan-errors");
+    fixture.commands(
+        r#"
+[commands.before]
+program = "/bin/sh"
+args = ["-c", 'echo before && exit "$PRE"']
+[commands.body]
+pre = "before"
+post = ["after", "last"]
+program = "/bin/sh"
+args = ["-c", 'echo body && exit "$MAIN"']
+allow-selection-args = true
+[commands.after]
+program = "/bin/sh"
+args = ["-c", 'echo after && exit "$POST"']
+[commands.last]
+program = "missing-tool"
+"#,
+    );
+    let run = |failure: &str| {
+        fixture
+            .command()
+            .args(["body", "firmware", "--select"])
+            .env("PRE", "0")
+            .env("MAIN", "0")
+            .env("POST", "0")
+            .env(failure, "37")
+            .output()
+            .unwrap()
+    };
+    for (failure, expected, name) in [
+        ("PRE", "before\n", "before"),
+        ("MAIN", "before\nbody\n", "body"),
+        ("POST", "before\nbody\nafter\n", "after"),
+    ] {
+        let output = run(failure);
+        assert_eq!(output.status.code(), Some(37), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(name) && stderr.contains("37") && !stderr.contains("[4/4]"),
+            "{stderr}"
+        );
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("selected firmware\n{expected}")
+        );
+        assert!(fixture.root.join(".polyfw-state/selected").is_file());
+    }
+    let output = run("UNUSED");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains("last") && stderr.contains("missing-tool"),
+        "{stderr}"
+    );
+    fs::write(
+        fixture.root.join("polyfw.local.toml"),
+        "[commands.last]\nenv.KEY = '${vars.missing}'",
+    )
+    .unwrap();
+    let output = run("PRE");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("last") && stderr.contains("${vars.missing}"),
+        "{stderr}"
+    );
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("before"));
+}
+
+#[test]
 fn command_aliases_are_unique_across_all_project_commands() {
     let fixture = Fixture::new("invalid-aliases");
     for (value, expected) in [

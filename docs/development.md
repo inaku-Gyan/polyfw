@@ -57,7 +57,7 @@ use the consuming workspaces' pins rather than inheriting the compiler used to r
 | `src/cli/` | Arguments, dispatch, terminal output, JSON encoding and hardware subprocesses |
 | `src/config/` | Configuration model, Schema, version preflight and dependency path patterns |
 | `src/project/` | Project discovery, queries, workflows, selection state and editor files |
-| `src/project/command.rs`, `src/cli/exec.rs` | Command templates, selection and Cargo scope, process preparation and execution |
+| `src/config/commands.rs`, `src/project/command.rs`, `src/project/command/plan.rs`, `src/cli/exec.rs` | Command references, templates, selection and Cargo scope, process preparation and execution |
 | `src/project/init.rs`, `assets/polyfw.toml` | Configuration template and exclusive initialization |
 | `src/cargo/` | Cargo context and metadata, dependency scopes, stage planning and ELF paths |
 | `src/process.rs` | Stage execution, progress and child output |

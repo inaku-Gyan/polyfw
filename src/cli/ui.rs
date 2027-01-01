@@ -48,6 +48,39 @@ impl Ui {
         eprintln!("{} {error}", style("error:").red().bold());
     }
 
+    pub(crate) fn warning(&self, warning: &dyn Display) {
+        eprintln!("{} {warning}", style("warning:").yellow().bold());
+    }
+
+    pub(crate) fn command_header(&self, index: usize, total: usize, name: &str) -> String {
+        format!(
+            "{} {}",
+            style(format!("[{index}/{total}]")).cyan().bold(),
+            style(name).bold()
+        )
+    }
+
+    pub(crate) fn preview_command(&self, command: &std::process::Command, header: Option<&str>) {
+        let indent = if let Some(header) = header {
+            println!("{header}");
+            "  "
+        } else {
+            ""
+        };
+        // Preserve argument boundaries without dumping the child's environment.
+        println!("{indent}program = {:?}", command.get_program());
+        println!(
+            "{indent}args = {:?}",
+            command.get_args().collect::<Vec<_>>()
+        );
+        println!(
+            "{indent}working-dir = {:?}",
+            command
+                .get_current_dir()
+                .expect("project command directory")
+        );
+    }
+
     pub(crate) fn initialized(&self, report: &InitReport) {
         println!(
             "{} {}",

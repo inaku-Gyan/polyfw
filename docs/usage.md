@@ -324,11 +324,16 @@ plfw x fp --dry-run
 ```
 
 Removing `--dry-run` from either flash example lets that tool program the connected board.
-Only run commands from trusted projects. Preview shows the expanded program, each argument
-and the working directory. It resolves templates, including environment values, and performs
-the same Cargo and image checks. It skips process launch and writes no selection or editor
-files, even with `--select`. Launch-time errors such as a missing executable can still occur.
-The preview omits environment values. Arguments appear in full, so keep secrets out of them.
+Only run commands from trusted projects. With the [chained example](configuration.md#chain-project-commands),
+run `plfw dp led-demo -r --dry-run` to preview the build, OpenOCD and size commands in order.
+Each process shows its expanded program, arguments and working directory. Environment values
+are expanded but omitted from the preview. Arguments appear in full, so keep secrets out of them.
+
+`--dry-run` runs no configured processes and writes no selection or editor files, even with
+`--select`. It checks templates, Cargo configuration and image conflicts for the whole sequence.
+The first process must have its working directory and any required ELF. A missing directory or
+ELF in a later process produces a warning and the preview continues, since earlier processes
+may create those paths. A missing executable can still cause a launch error during execution.
 
 `plfw exec --list` (or `plfw x --list`) shows the command count and a table sorted by name.
 Each command has one row, with aliases in declaration order. The table hides the aliases or
@@ -347,9 +352,11 @@ looks only at project names and aliases and exits with status 1 for an unknown n
 `plfw fo --help` shows generic `exec` help without opening the project. Use
 `plfw fo -- --help` to append `--help` to the configured tool's arguments.
 
-Named commands append arguments after `--` verbatim. To run a one-off command, omit the name
-and supply the program after `--`. In that form the program and all arguments are templates.
-Quote them for your calling shell so polyfw receives the dollar signs.
+Arguments after `--` go verbatim to the named command's own `program`. Its `pre` and `post`
+commands receive only their configured arguments. Composite commands with `steps` reject
+extra arguments. To run a one-off command, omit the name and supply the program after `--`.
+In that form the program and all arguments are templates. Quote them for your calling shell
+so polyfw receives the dollar signs.
 
 ```sh
 plfw exec -- arm-none-eabi-size '${elf}'
@@ -364,17 +371,24 @@ plfw x -- arm-none-eabi-objcopy -O binary '${elf}' '${elf}.bin'
   firmware ID, `--dev`, `--release`, `--profile` and `--select`. They follow the usual
   [picker and inheritance rules](#save-a-firmware-and-profile). Without a saved selection
   or explicit ID, the picker opens only when a choice is needed. Explicit selection arguments
-  request a choice even if the templates use only project settings.
+  request a choice even if the templates use only project settings. For a sequence, only
+  the command you invoke controls this opt-in. All steps share one firmware and profile.
+  The picker opens at most once and `--select` saves once before execution.
 - Declared firmware and platform fields, custom variables, `${profile}` and `${working-dir}`
   need no Cargo metadata. `${firmware.bin}`, `${target-dir}` and `${elf-path}` resolve the
-  selected registration. `${elf}` requires an existing image and checks the whole registry
-  for [image conflicts](#flash-and-monitor). Saving with managed editor output also checks
+  selected registration. `${elf}` requires an existing image when that process starts and
+  checks the whole registry for [image conflicts](#flash-and-monitor). A `pre` command can
+  build the image for a subsequent process. Saving with managed editor output also checks
   the registry. No template builds the firmware or checks source freshness.
 
-The child runs directly with inherited standard streams and environment, with inherited
-`RUSTUP_TOOLCHAIN` cleared for project toolchain discovery. Command `env` entries apply last.
-The CLI returns the child's exit code. Shell syntax only has meaning if the selected program
+Each child runs directly with inherited standard streams and environment, with inherited
+`RUSTUP_TOOLCHAIN` cleared for project toolchain discovery. Each command uses its own
+`working-dir` and `env` entries. Shell syntax only has meaning if the selected program
 interprets it. Treat code passed to a shell or another interpreter as executable input.
+
+For multiple processes, the CLI prints numbered headings such as `[1/3] build-fw` to stderr.
+It stops on the first failure, skips all remaining steps including `post`, and returns the
+failing child's exit code. A successful selection save remains in effect.
 
 ## Flash and monitor
 

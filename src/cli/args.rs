@@ -242,8 +242,11 @@ pub(crate) struct ExecArgs {
     #[arg(long, conflicts_with_all = ["name", "selection_args", "trailing", "dry_run"])]
     pub(crate) list: bool,
 
-    /// Resolve all templates and check required images without launching or saving.
-    #[arg(long)]
+    /// Preview each process without launching or saving.
+    ///
+    /// Missing images or directories after the first process produce warnings
+    /// because earlier steps may create them.
+    #[arg(long, verbatim_doc_comment)]
     pub(crate) dry_run: bool,
 
     /// Command name or alias from polyfw.toml or polyfw.local.toml.
@@ -260,8 +263,10 @@ pub(crate) struct ExecArgs {
     #[command(flatten)]
     pub(crate) profile: ProfileArgs,
 
-    /// Append literal arguments, or supply an inline program and argument templates without NAME.
-    #[arg(last = true, value_name = "ARG", num_args = 1..)]
+    /// Append literals to NAME's own program, or supply inline templates without NAME.
+    ///
+    /// Composite commands with steps do not accept extra arguments.
+    #[arg(last = true, value_name = "ARG", num_args = 1.., verbatim_doc_comment)]
     pub(crate) trailing: Vec<OsString>,
 }
 
@@ -594,10 +599,12 @@ pub(crate) enum Task {
     /// Use plfw NAME for any project name or alias that is not a built-in command or alias.
     /// For names and aliases marked * by --list, use plfw x NAME or plfw exec NAME.
     ///
-    /// Only named commands with allow-selection-args = true accept a firmware, profile
-    /// or --select. Other commands needing firmware data require a saved selection.
-    /// After --, named commands append literal arguments. Without NAME, the program
-    /// and arguments after -- are templates.
+    /// Run pre, then the program or steps, then post. Each reference runs in full.
+    /// The first failure stops the sequence and skips remaining steps, including post.
+    /// All steps share one firmware and profile. Only the requested command's
+    /// allow-selection-args setting enables selection arguments and the picker.
+    /// Otherwise a command needing firmware data requires a saved selection.
+    /// Without NAME, the program and arguments after -- are templates.
     #[command(
         visible_alias = "x",
         verbatim_doc_comment,
