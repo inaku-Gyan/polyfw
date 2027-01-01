@@ -330,11 +330,16 @@ the same Cargo and image checks. It skips process launch and writes no selection
 files, even with `--select`. Launch-time errors such as a missing executable can still occur.
 The preview omits environment values. Arguments appear in full, so keep secrets out of them.
 
-`plfw exec --list` shows one entry per command in name order, with aliases in declaration
-order. Built-in names and aliases always take priority, even when their arguments are invalid.
-The list marks each conflicting name or alias as `(exec only)`. For example, if a project
-defines `flash` with aliases `f` and `burn`, `plfw f` runs the built-in flash command.
-Use `plfw burn`, `plfw exec flash` or `plfw x f` for the project's command.
+`plfw exec --list` (or `plfw x --list`) shows the command count and a table sorted by name.
+Each command has one row, with aliases in declaration order. The table hides the aliases or
+description column when it would be empty. If no commands are configured, the CLI shows where
+to define them and exits successfully.
+
+Built-in names and aliases always take priority, even when their arguments are invalid.
+An asterisk (`*`) marks each project name or alias that overlaps a built-in. For example,
+if a project defines `flash` with aliases `f` and `burn`, the table shows `flash*` and
+`f*, burn`. Use `plfw burn`, `plfw exec flash` or `plfw x f` for the project's command.
+`plfw f` runs the built-in flash command.
 
 Names must match exactly. An unknown name never launches a suggested command or a program
 from `PATH`. A direct call with an unknown name exits with status 2. Explicit `exec` or `x`

@@ -15,7 +15,9 @@ pub(crate) fn run(
     ui: &Ui,
 ) -> Result<ExitCode> {
     if args.list {
-        list(project);
+        let commands = project.commands().collect::<Vec<_>>();
+        let cli = builtins();
+        ui.print_commands(&commands, |name| cli.find_subcommand(name).is_some());
         return Ok(ExitCode::SUCCESS);
     }
     let profile = args.profile.explicit();
@@ -82,34 +84,6 @@ fn builtins() -> clap::Command {
     // Include clap's generated help command alongside the declared names and aliases.
     cli.build();
     cli
-}
-
-fn list(project: &Project) {
-    let cli = builtins();
-    let label = |name: &str| {
-        if cli.find_subcommand(name).is_some() {
-            format!("{name} (exec only)")
-        } else {
-            name.to_owned()
-        }
-    };
-    for command in project.commands() {
-        let mut heading = label(command.name);
-        if !command.aliases.is_empty() {
-            let aliases = command.aliases.iter().map(|a| label(a)).collect::<Vec<_>>();
-            heading.push_str(&format!(" [aliases: {}]", aliases.join(", ")));
-        }
-        if let Some(description) = command.description {
-            let separator = if heading == command.name {
-                "\t"
-            } else {
-                "\n    "
-            };
-            println!("{heading}{separator}{description}");
-        } else {
-            println!("{heading}");
-        }
-    }
 }
 
 fn suggest(project: &Project, name: &str, direct: bool) -> Option<String> {

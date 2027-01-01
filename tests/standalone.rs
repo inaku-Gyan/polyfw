@@ -881,8 +881,15 @@ program = "other"
     };
     assert_eq!(
         run(&["x", "--list"]),
-        "flash (exec only) [aliases: f (exec only), burn, download (exec only)]\n    Use a project tool\n\
-         help (exec only)\nsize [aliases: sz]\nx (exec only) [aliases: exec (exec only)]\n"
+        "commands (4)
+  name    aliases              description
+  flash*  f*, burn, download*  Use a project tool
+  help*
+  size    sz
+  x*      exec*
+
+  * Use plfw x <name> to avoid conflicts with built-in commands.
+"
     );
     assert!(run(&["help"]).contains("plfw exec --list"));
     assert!(run(&["help", "flash"]).contains("plfw flash"));
@@ -905,6 +912,66 @@ program = "other"
         let output = fixture.command().args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
     }
+}
+
+#[test]
+fn command_list_explains_an_empty_project_and_omits_empty_columns() {
+    let fixture = Fixture::new("command-list");
+    let list = || {
+        let output = fixture.command().args(["x", "--list"]).output().unwrap();
+        succeeded(&output);
+        assert!(output.stderr.is_empty());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    fixture.project(false);
+    assert_eq!(
+        list(),
+        "commands (0)
+  No project commands configured.
+
+  Define [commands.NAME] in polyfw.toml or polyfw.local.toml.
+"
+    );
+    fixture.commands("[commands.size]\nprogram = 'tool'\ndescription = ''");
+    assert_eq!(list(), "commands (1)\n  name\n  size\n");
+
+    fixture.commands("[commands.burn]\nprogram = 'tool'\nalias = ['ocd', 'f']");
+    assert_eq!(
+        list(),
+        "commands (1)
+  name  aliases
+  burn  ocd, f*
+
+  * Use plfw x <name> to avoid conflicts with built-in commands.
+"
+    );
+}
+
+#[test]
+fn command_list_wraps_long_aliases_and_descriptions_consistently_with_color() {
+    let fixture = Fixture::new("command-list-color");
+    fixture.commands(
+        r#"
+[commands.flash-openocd]
+alias = ["fo", "ocd", "program-board", "flash-local-firmware"]
+description = "Program, verify and reset the selected firmware image with OpenOCD"
+program = "openocd"
+"#,
+    );
+    let list = |color: &str| {
+        let output = fixture
+            .command()
+            .args(["exec", "--list", "--color", color])
+            .output()
+            .unwrap();
+        succeeded(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let plain = list("never");
+    let colored = list("always");
+    assert!(!plain.contains("\x1b["));
+    assert!(colored.contains("\x1b["));
+    assert_eq!(dialoguer::console::strip_ansi_codes(&colored), plain);
 }
 
 #[test]
@@ -979,11 +1046,11 @@ program = "extra"
     };
     assert_eq!(
         run(&["x", "--list"]),
-        "private\nshow\tPrint details\nunused\n"
+        "commands (3)\n  name     description\n  private\n  show     Print details\n  unused\n"
     );
     assert_eq!(
         run(&["--no-local", "exec", "--list"]),
-        "show\tPrint details\nunused\n"
+        "commands (2)\n  name    description\n  show    Print details\n  unused\n"
     );
     let preview = run(&["exec", "show", "--dry-run", "--", "${elf}", "--no-local"]);
     assert!(preview.contains("program = \"local\""), "{preview}");

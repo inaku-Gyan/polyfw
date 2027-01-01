@@ -592,7 +592,7 @@ pub(crate) enum Task {
     /// Neither form builds. Quote templates to protect them from your calling shell.
     ///
     /// Use plfw NAME for any project name or alias that is not a built-in command or alias.
-    /// Names marked "exec only" by --list require plfw exec NAME or plfw x NAME.
+    /// For names and aliases marked * by --list, use plfw x NAME or plfw exec NAME.
     ///
     /// Only named commands with allow-selection-args = true accept a firmware, profile
     /// or --select. Other commands needing firmware data require a saved selection.
